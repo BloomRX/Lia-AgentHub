@@ -46,7 +46,8 @@
             "action": {
               "enum": [
                 "discover",
-                "discoverBatch"
+                "discoverBatch",
+                "discoverRecovery"
               ]
             }
           },
@@ -187,7 +188,10 @@
               "$ref": "#/$defs/token"
             },
             "action": {
-              "const": "start"
+              "enum": [
+                "start",
+                "startRecoverable"
+              ]
             },
             "taskId": {
               "$ref": "#/$defs/identifier"
@@ -296,6 +300,58 @@
             "taskId"
           ],
           "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "schemaVersion": {
+              "const": 1
+            },
+            "token": {
+              "$ref": "#/$defs/token"
+            },
+            "action": {
+              "const": "lookupRequest"
+            },
+            "requestId": {
+              "$ref": "#/$defs/identifier"
+            }
+          },
+          "required": [
+            "schemaVersion",
+            "token",
+            "action",
+            "requestId"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "schemaVersion": {
+              "const": 1
+            },
+            "token": {
+              "$ref": "#/$defs/token"
+            },
+            "action": {
+              "const": "recover"
+            },
+            "taskId": {
+              "$ref": "#/$defs/identifier"
+            },
+            "context": {
+              "$ref": "#/$defs/skillContext"
+            }
+          },
+          "required": [
+            "schemaVersion",
+            "token",
+            "action",
+            "taskId",
+            "context"
+          ],
+          "additionalProperties": false
         }
       ]
     },
@@ -342,6 +398,30 @@
                   },
                   "required": [
                     "maxItems",
+                    "actions"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "leaseSeconds": {
+                      "const": 5
+                    },
+                    "maxAttempts": {
+                      "const": 2
+                    },
+                    "actions": {
+                      "const": [
+                        "lookupRequest",
+                        "startRecoverable",
+                        "recover"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "leaseSeconds",
+                    "maxAttempts",
                     "actions"
                   ],
                   "additionalProperties": false
@@ -429,7 +509,10 @@
                     "forbidden",
                     "conflict",
                     "not-found",
-                    "unavailable"
+                    "unavailable",
+                    "not-recoverable",
+                    "lease-active",
+                    "recovery-exhausted"
                   ]
                 },
                 "message": {

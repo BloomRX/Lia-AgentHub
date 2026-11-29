@@ -19,6 +19,8 @@ CONTEXT_MAX_BYTES = 65_536
 BATCH_MAX_ITEMS = 8
 MAX_TTL = 3_600
 RUN_TIMEOUT = 30
+RECOVERY_LEASE_SECONDS = 5
+RECOVERY_MAX_ATTEMPTS = 2
 IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 TOKEN = re.compile(r"[A-Za-z0-9_-]{43}")
 TERMINAL = {"completed", "failed", "cancelled"}
@@ -27,10 +29,15 @@ SUBMIT_FIELDS = {"requestId", "grantId", "capability", "context"}
 TASK_FIELDS = {
     "discover": set(),
     "discoverBatch": set(),
+    "discoverRecovery": set(),
     "submit": SUBMIT_FIELDS,
     "submitBatch": {"requests"},
     "statusBatch": {"taskIds"},
-    **{action: {"taskId"} for action in ("start", "status", "events", "cancel", "audit")},
+    "lookupRequest": {"requestId"},
+    "recover": {"taskId", "context"},
+    **{action: {"taskId"} for action in (
+        "start", "startRecoverable", "status", "events", "cancel", "audit",
+    )},
 }
 
 
@@ -68,6 +75,16 @@ def _encode(value: str) -> bytes:
         raise _bad("Text must be valid Unicode.") from exc
 
 
+def _context_input(context, grant_id: str) -> tuple[str, str]:
+    if not isinstance(context, dict) or set(context) != {"text"} or not isinstance(context["text"], str):
+        raise _bad("Expected context.text only.")
+    text = context["text"]
+    content = _encode(text)
+    if not content or len(content) > CONTEXT_MAX_BYTES:
+        raise _bad(f"Text must contain 1–{CONTEXT_MAX_BYTES} UTF-8 bytes.")
+    return text, _sha(grant_id.encode() + b"\0" + content)
+
+
 def _credential_hash(token) -> str:
     if not isinstance(token, str) or not TOKEN.fullmatch(token):
         raise ExecutionError("unauthorized", "Invalid credential.")
@@ -98,6 +115,9 @@ class Broker:
                     task_id TEXT NOT NULL REFERENCES tasks(id), sequence INTEGER NOT NULL,
                     state TEXT NOT NULL, at INTEGER NOT NULL, code TEXT,
                     PRIMARY KEY(task_id, sequence))""",
+                """CREATE TABLE IF NOT EXISTS recovery_attempts (
+                    task_id TEXT PRIMARY KEY REFERENCES tasks(id),
+                    generation INTEGER NOT NULL, lease_until REAL NOT NULL)""",
             ):
                 connection.execute(statement)
 
@@ -181,6 +201,12 @@ class Broker:
                     "maxItems": BATCH_MAX_ITEMS,
                     "actions": ["submitBatch", "statusBatch"],
                 }
+            if action == "discoverRecovery":
+                return {
+                    "leaseSeconds": RECOVERY_LEASE_SECONDS,
+                    "maxAttempts": RECOVERY_MAX_ATTEMPTS,
+                    "actions": ["lookupRequest", "startRecoverable", "recover"],
+                }
             if action == "submit":
                 return self._submit(db, consumer, request)
             if action == "submitBatch":
@@ -190,6 +216,13 @@ class Broker:
                 if len(task_ids) != len(set(task_ids)):
                     raise _bad("Duplicate taskId in batch.")
                 return {"tasks": [self._view(self._load(db, consumer, task_id)) for task_id in task_ids]}
+            if action == "lookupRequest":
+                request_id = _id(request["requestId"], "requestId")
+                match = db.execute("SELECT id FROM tasks WHERE consumer=? AND request_id=?",
+                                   (consumer, request_id)).fetchone()
+                if match is None:
+                    raise ExecutionError("not-found", "Task not found.")
+                return self._view(self._load(db, consumer, match["id"]))
             task_id = _id(request["taskId"], "taskId")
             task = self._load(db, consumer, task_id)
             if action in {"events", "audit"}:
@@ -204,16 +237,54 @@ class Broker:
                 if task["state"] not in TERMINAL:
                     self._transition(db, task_id, "cancelled", code="cancelled")
                 return self._view(self._load(db, consumer, task_id))
-            if task["state"] != "queued":
-                return self._view(task)
-            try:
-                expiry = self._authorize(db, consumer, task["grant_id"])
-            except ExecutionError:
-                self._transition(db, task_id, "failed", code="grant-expired")
-                return self._view(self._load(db, consumer, task_id))
-            context = task["context"]
-            self._transition(db, task_id, "running", deadline=min(time.time() + RUN_TIMEOUT, expiry))
-        return self._run(consumer, task_id, context)
+            if action == "recover":
+                recovery = self._claim_recovery(db, task, request["context"])
+                if recovery is None:
+                    return self._view(self._load(db, consumer, task_id))
+                context, generation = recovery
+            else:
+                if task["state"] != "queued":
+                    return self._view(task)
+                try:
+                    expiry = self._authorize(db, consumer, task["grant_id"])
+                except ExecutionError:
+                    self._transition(db, task_id, "failed", code="grant-expired")
+                    return self._view(self._load(db, consumer, task_id))
+                context = task["context"]
+                now = time.time()
+                deadline = min(now + RUN_TIMEOUT, expiry)
+                generation = None
+                if action == "startRecoverable":
+                    generation = 1
+                    db.execute("INSERT INTO recovery_attempts VALUES (?, ?, ?)",
+                               (task_id, generation, min(now + RECOVERY_LEASE_SECONDS, deadline)))
+                self._transition(db, task_id, "running", deadline=deadline)
+        return self._run(consumer, task_id, context, generation)
+
+    def _claim_recovery(self, db, task, context):
+        task_id = task["id"]
+        attempt = db.execute("SELECT generation, lease_until FROM recovery_attempts WHERE task_id=?",
+                             (task_id,)).fetchone()
+        if attempt is None:
+            raise ExecutionError("not-recoverable", "Task did not opt in to recovery.")
+        text, fingerprint = _context_input(context, task["grant_id"])
+        if not secrets.compare_digest(fingerprint, task["fingerprint"]):
+            raise ExecutionError("conflict", "Recovery requires the original task context.")
+        if task["state"] in TERMINAL:
+            return None
+        now = time.time()
+        if task["deadline"] <= now:
+            self._transition(db, task_id, "failed", code="execution-timeout")
+            return None
+        if attempt["lease_until"] > now:
+            raise ExecutionError("lease-active", "The current execution attempt holds its lease.")
+        if attempt["generation"] >= RECOVERY_MAX_ATTEMPTS:
+            raise ExecutionError("recovery-exhausted", "The task has reached its attempt limit.")
+        generation = attempt["generation"] + 1
+        db.execute("UPDATE recovery_attempts SET generation=?, lease_until=? WHERE task_id=?",
+                   (generation, min(now + RECOVERY_LEASE_SECONDS, task["deadline"]), task_id))
+        self._event(db, task_id, "running")
+        return text, generation
 
     @staticmethod
     def _authorize(db, consumer, grant_id):
@@ -252,14 +323,7 @@ class Broker:
         grant_id = _id(request["grantId"], "grantId")
         if request["capability"] != CAPABILITY:
             raise ExecutionError("unavailable", "Capability is unavailable for execution.")
-        context = request["context"]
-        if not isinstance(context, dict) or set(context) != {"text"} or not isinstance(context["text"], str):
-            raise _bad("Expected context.text only.")
-        text = context["text"]
-        content = _encode(text)
-        if not content or len(content) > CONTEXT_MAX_BYTES:
-            raise _bad(f"Text must contain 1–{CONTEXT_MAX_BYTES} UTF-8 bytes.")
-        fingerprint = _sha(grant_id.encode() + b"\0" + content)
+        text, fingerprint = _context_input(request["context"], grant_id)
         existing = db.execute("SELECT id,fingerprint FROM tasks WHERE consumer=? AND request_id=?",
                               (consumer, request_id)).fetchone()
         if existing is not None:
@@ -313,7 +377,7 @@ class Broker:
             "error": {"code": task["error"]} if task["error"] else None,
         }
 
-    def _run(self, consumer, task_id, text):
+    def _run(self, consumer, task_id, text, generation):
         try:
             issues = validate_skill(text)
             result = json.dumps({"counts": summarize(issues)}, sort_keys=True)
@@ -323,6 +387,11 @@ class Broker:
             state, code = "failed", "execution-failed"
         with self._transaction() as db:
             task = self._load(db, consumer, task_id)
-            if task["state"] == "running":
+            # The same write transaction fences a result from an earlier attempt.
+            owns_attempt = generation is None or db.execute(
+                "SELECT 1 FROM recovery_attempts WHERE task_id=? AND generation=?",
+                (task_id, generation),
+            ).fetchone() is not None
+            if task["state"] == "running" and owns_attempt:
                 self._transition(db, task_id, state, code=code, result=result)
             return self._view(self._load(db, consumer, task_id))

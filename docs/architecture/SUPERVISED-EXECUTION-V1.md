@@ -64,6 +64,10 @@ saída, inclusive quando o broker recusa a solicitação.
 | `submit` | `requestId`, `grantId`, `capability`, `context.text` | Registra a solicitação com uma chave de repetição por consumidor. Envie somente o texto autorizado que será validado. |
 | `submitBatch` | `requests` | Registra de um a oito pedidos em uma transação. Cada item tem os mesmos quatro campos de `submit` e exige um grant distinto. |
 | `start` | `taskId` | Inicia a tarefa registrada mediante grant válido e aguarda a operação local. |
+| `discoverRecovery` | Nenhum | Informa `leaseSeconds`, `maxAttempts` e as ações de recuperação. |
+| `lookupRequest` | `requestId` | Consulta a tarefa do consumidor sem reenviar a Skill ou o grant. |
+| `startRecoverable` | `taskId` | Inicia a validação com recuperação autorizada sob o mesmo grant. |
+| `recover` | `taskId`, `context.text` | Reapresenta o texto autorizado para retomar uma validação sem resultado após o prazo da tentativa. |
 | `status` | `taskId` | Retorna o estado da tarefa e, quando disponível, seu resultado estruturado. |
 | `statusBatch` | `taskIds` | Consulta de um a oito IDs distintos do mesmo consumidor. |
 | `events` | `taskId` | Lê o histórico de progresso da tarefa. O consumidor consulta novamente para acompanhar mudanças. |
@@ -87,6 +91,39 @@ Hub, `discoverBatch` retorna `invalid-request` e a chamada individual permanece 
 Guarde `taskId`, não o contexto, para consultar ou cancelar a tarefa.
 Um texto de Skill estruturalmente inválido é um resultado da operação de
 validação. Uma falha ao executar a operação deve ser tratada separadamente.
+
+## Recuperação de uma validação supervisionada
+
+O consumidor pode guardar `requestId` antes de registrar o pedido e usar
+`lookupRequest` após perder a resposta. O broker devolve o mesmo `taskId`
+e sua visão atual, com isolamento pelo token do consumidor. Evite guardar
+texto bruto para fazer a consulta.
+
+O início recuperável é opcional, aplicável à operação local `skill.validate`.
+A transação que marca a tarefa `running` registra o número da tentativa e
+reserva cinco segundos para a primeira execução. O prazo global original
+continua limitado pela duração de 30 segundos e pelo vencimento do grant.
+Após os cinco segundos, um consumidor pode pedir `recover` com o mesmo texto
+previamente autorizado. O broker verifica o fingerprint e admite uma única
+nova tentativa dentro do prazo original. O trabalho valida novamente o texto
+por inteiro e mantém `taskId`, grant e prazo, sem guardar texto bruto na linha
+ativa após o início. `lookupRequest` permite recuperar um resultado já gravado
+sem reapresentar texto. `recover` com texto idêntico também devolve o estado
+terminal caso outra tentativa já tenha concluído.
+
+O início comum preserva seu comportamento. Um consumidor antigo continua
+vendo os mesmos estados e códigos de auditoria. A segunda tentativa acrescenta
+outro `running` com `code: null` à sequência. Quando duas chamadas disputam a
+reserva, a transação SQLite admite uma única nova tentativa. Um executor que
+termina depois de perder a reserva pode continuar calculando em memória.
+Apenas a tentativa atual pode gravar o resultado. Cancelamento e prazo global
+continuam valendo durante toda a recuperação. Se a segunda tentativa cair,
+consulte o estado e aguarde o prazo original ou cancele a tarefa, conforme a
+decisão do operador. Recupere contexto somente por nova seleção autorizada no
+host. O Hub ainda requer que o consumidor conduza a recuperação. A capacidade
+se limita à validação de texto e repete a operação do início. Execução de
+scripts, ações com efeitos externos e retomada de cálculo parcial continuam
+fora deste contrato.
 
 ## Estados, eventos e erros
 
@@ -129,6 +166,9 @@ Erros na chamada aparecem no envelope, com `ok: false`.
 | `conflict` | Compare com o registro anterior antes de tentar novamente. |
 | `not-found` | Verifique o ID no escopo do consumidor. Tarefas de outro consumidor também retornam este código. |
 | `unavailable` | A operação ou o serviço local está indisponível. |
+| `not-recoverable` | Consulte o estado. A tarefa não começou com `startRecoverable`. |
+| `lease-active` | Consulte o estado enquanto a tentativa atual ocupa a reserva. |
+| `recovery-exhausted` | Consulte ou cancele a tarefa. O limite de duas tentativas foi atingido. |
 
 ## Handoff para o Lia-Project
 
