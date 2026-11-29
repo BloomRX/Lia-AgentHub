@@ -4,10 +4,12 @@ Use um pacote local de Skill e o objeto `lock` do comando `skill pack ID REVISAO
 
 ```powershell
 python -m lia_agenthub skill read-context skill-lock.json pacote.lia-capability
-python -m lia_agenthub skill read-context skill-lock.json pacote.lia-capability --member references/guia.md
+python -m lia_agenthub skill read-context skill-lock.json pacote.lia-capability --member references/guia.md --max-bytes 2048
 ```
 
 A CLI devolve o ID, a revisão, o hash da árvore, o caminho e o SHA-256 do membro, o tamanho em bytes e o texto UTF-8. O limite do membro é 64 KiB. A operação valida o SHA-256 do ZIP inteiro, manifesto, procedência e árvore declarada. Apenas o membro selecionado tem seus bytes descompactados e conferidos contra seu SHA-256. Para verificar e extrair todos os membros, use `skill materialize`.
+
+O host pode reduzir o teto por chamada com `--max-bytes`, um inteiro de 0 a 65.536. Depois de conferir o pacote e as revogações fornecidas, o Hub compara a franquia com o tamanho declarado e conferido do membro no ZIP. Se o membro excede a franquia, o comando retorna código 1 e um diagnóstico em stderr sem descompactar o texto ou produzir saída JSON. O resultado bem-sucedido conserva os bytes completos. O valor zero só admite membros vazios. O teto geral permanece em 64 KiB. A franquia mede bytes UTF-8. O orçamento de tokens do modelo pertence ao host.
 
 Forneça cada dependência exigida com `--dependency LOCK DIRETORIO`. A árvore de cada dependência materializada continua sendo verificada. Se o projeto administra revogações, passe a lista local atual com `--revocations ARQUIVO`. O comando não consulta um serviço de revogação. Ele não grava no destino, inicia processos de uma Skill ou envia dados. Trate o texto retornado como dado da fonte escolhida. O host continua responsável por decidir o que ler, o que incluir no contexto e quais ações autorizar.
 

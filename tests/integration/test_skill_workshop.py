@@ -2,6 +2,8 @@ import json
 import zipfile
 from pathlib import Path
 
+import pytest
+
 from lia_agenthub.adapters.packager import verify_package
 
 from lia_agenthub.__main__ import main
@@ -340,6 +342,7 @@ def test_leitura_seletiva_verifica_pin_sem_descompactar_anexos(tmp_path, capsys,
     (source / "SKILL.md").write_bytes(body.encode())
     (references / "guia.md").write_bytes(guide.encode())
     (references / "outro.md").write_text("Outro trecho privado.", encoding="utf-8")
+    (references / "vazio.txt").write_bytes(b"")
     (references / "grande.txt").write_bytes(b"z" * 65537)
     (assets / "fixture.bin").write_bytes(b"\x00\x01" * 262144)
 
@@ -392,9 +395,28 @@ def test_leitura_seletiva_verifica_pin_sem_descompactar_anexos(tmp_path, capsys,
             error = run(host, "read-context", lock, package["path"], "--member", invalid, status=1)
             assert "Não foi possível verificar" in error and str(tmp_path) not in error
             assert not any(name.startswith("payload/") for name in opened)
+        guide_size = len(guide.encode("utf-8"))
+        assert guide_size > len(guide)
+        command = ("read-context", lock, package["path"], "--member", "references/guia.md")
+        opened.clear()
+        result = run(host, *command, "--max-bytes", guide_size)
+        assert result["text"] == guide
+        assert result["bytes"] == guide_size
+        assert result["sha256"] == sha256(guide.encode("utf-8")).hexdigest()
+        assert {name for name in opened if name.startswith("payload/")} == {"payload/references/guia.md"}
+        for budget in (0, guide_size - 1):
+            opened.clear()
+            error = run(host, *command, "--max-bytes", budget, status=1)
+            assert error.strip() == "erro: O texto selecionado excede a franquia de leitura em bytes."
+            assert not any(name.startswith("payload/") for name in opened)
+        empty = run(host, "read-context", lock, package["path"], "--member", "references/vazio.txt",
+                    "--max-bytes", 0)
+        assert empty["bytes"] == 0 and empty["text"] == ""
+        assert empty["sha256"] == sha256(b"").hexdigest()
         assert read_sizes and all(0 < size <= 65536 for size in read_sizes)
 
     assert run(host, "read-context", lock, package["path"])["text"] == body
+    assert run(host, "read-context", lock, package["path"], "--max-bytes", 65536)["text"] == body
     assert not host.exists()
 
     changed_package = tmp_path / "alterado.zip"
@@ -402,6 +424,9 @@ def test_leitura_seletiva_verifica_pin_sem_descompactar_anexos(tmp_path, capsys,
         for entry in original.infolist():
             content = original.read(entry)
             changed.writestr(entry, b"Nota alterada." if entry.filename == "payload/SKILL.md" else content)
+    integrity_error = run(host, "read-context", lock, changed_package, "--max-bytes", 0, status=1)
+    assert integrity_error.strip() == "erro: Não foi possível verificar a revisão e o texto selecionado."
+
     changed_lock = tmp_path / "alterado.json"
     changed_lock.write_text(json.dumps({**pin, "packageSha256": sha256(changed_package.read_bytes()).hexdigest()}),
                             encoding="utf-8")
@@ -417,4 +442,25 @@ def test_leitura_seletiva_verifica_pin_sem_descompactar_anexos(tmp_path, capsys,
     revoked.write_text(json.dumps(run(hub, "revocations")), encoding="utf-8")
     assert "Não foi possível verificar" in run(host, "read-context", lock, package["path"],
                                                  "--revocations", revoked, status=1)
+    revocation_error = run(host, "read-context", lock, package["path"], "--revocations", revoked,
+                           "--max-bytes", 0, status=1)
+    assert revocation_error.strip() == "erro: Não foi possível verificar a revisão e o texto selecionado."
     assert not host.exists()
+
+
+@pytest.mark.parametrize("value", [True, False, None, "1", 1.0, -1, 65537])
+def test_api_recusa_franquia_invalida_antes_de_acessar_pacote(value):
+    from lia_agenthub.adapters.skill_consumer import read_context
+
+    with pytest.raises(ValueError, match=r"número inteiro entre 0 e 65\.536"):
+        read_context(Path("pin-inexistente.json"), Path("pacote-inexistente.zip"), max_bytes=value)
+
+
+@pytest.mark.parametrize("value", ["-1", "65537", "1.5", "segredo-ficticio"])
+def test_cli_recusa_franquia_invalida_sem_reproduzir_argumento(value, capsys):
+    with pytest.raises(SystemExit) as exc:
+        main(["skill", "read-context", "pin.json", "pacote.zip", "--max-bytes", value])
+    output = capsys.readouterr()
+    assert exc.value.code == 2 and not output.out
+    assert "informe um número inteiro entre 0 e 65.536 bytes" in output.err
+    assert value not in output.err
