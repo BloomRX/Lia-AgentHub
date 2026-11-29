@@ -55,9 +55,12 @@ ela corresponde a uma consulta ou transição aceita pelo transporte.
 | Ação | Campos além do envelope | Uso |
 | --- | --- | --- |
 | `discover` | Nenhum | Lista as operações despacháveis pelo contrato e seus requisitos. A presença não concede autorização. |
+| `discoverBatch` | Nenhum | Informa `maxItems` e as ações de lote do broker. Clientes v1 podem continuar usando `discover` com o mesmo formato. |
 | `submit` | `requestId`, `grantId`, `capability`, `context.text` | Registra a solicitação com uma chave de repetição por consumidor. Envie somente o texto autorizado que será validado. |
+| `submitBatch` | `requests` | Registra de um a oito pedidos em uma transação. Cada item tem os mesmos quatro campos de `submit` e exige um grant distinto. |
 | `start` | `taskId` | Inicia a tarefa registrada mediante grant válido e aguarda a operação local. |
 | `status` | `taskId` | Retorna o estado da tarefa e, quando disponível, seu resultado estruturado. |
+| `statusBatch` | `taskIds` | Consulta de um a oito IDs distintos do mesmo consumidor. |
 | `events` | `taskId` | Lê o histórico de progresso da tarefa. O consumidor consulta novamente para acompanhar mudanças. |
 | `cancel` | `taskId` | Solicita cancelamento de uma tarefa ainda não finalizada. Envie em outro processo se `start` ainda estiver em andamento. |
 | `audit` | `taskId` | Lê a trilha de eventos da tarefa, sem texto recebido, tokens ou erros internos brutos. |
@@ -66,6 +69,16 @@ Ao repetir `submit`, reutilize `requestId` apenas para o mesmo pedido.
 Uma repetição idêntica devolve a tarefa existente. Uma repetição que
 altere o texto ou o grant resulta em `conflict`. Reutilizar um grant em
 outro pedido resulta em `forbidden`.
+
+As ações de lote respondem com `result.tasks`, na ordem enviada. O lote de
+registro usa IDs de pedidos e de grants distintos. Um erro em qualquer item
+desfaz as alterações daquele lote e não inicia nenhuma validação. A autorização
+e a chave de repetição continuam por item. O limite de 524.288 bytes vale para
+o envelope inteiro, além do limite individual de 65.536 bytes do texto.
+Consultas com um ID fora do escopo recebem `not-found` sem uma lista parcial.
+Início, cancelamento e auditoria continuam por tarefa. Em versões anteriores do
+Hub, `discoverBatch` retorna `invalid-request` e a chamada individual permanece disponível.
+
 Guarde `taskId`, não o contexto, para consultar ou cancelar a tarefa.
 Um texto de Skill estruturalmente inválido é um resultado da operação de
 validação. Uma falha ao executar a operação deve ser tratada separadamente.
@@ -187,3 +200,32 @@ injetado para expiração, exceção injetada para falha interna e uma
 barreira de sincronização para confirmar o descarte de resultado após
 cancelamento em andamento. Esses três cenários usam fixtures. Nenhum
 serviço externo nem artefato executável importado participou do ensaio.
+
+## Medição de lotes
+
+O [benchmark local](../examples/supervised_execution_batch_benchmark.py) usa a
+CLI e o SQLite reais com Skills sintéticas válidas e inválidas. Execute
+`python docs/examples/supervised_execution_batch_benchmark.py --repetitions 3`
+na raiz. Ele compara registro e consulta individuais com os mesmos itens em
+lote. A preparação e o início individual são iguais nos dois caminhos e ficam
+fora da medição. O teste exige contagens de validação idênticas.
+
+Cada amostra registra chamadas à CLI, bytes UTF-8 de entrada e saída e duração
+real. Tokens de modelo e custo de provedor ficam sem medição. Para os trabalhos
+de compactação e orçamento, o [RTK](https://github.com/rtk-ai/rtk/blob/develop/docs/guide/analytics/gain.md)
+distingue redução de saída de estimativa de tokens. O [Alethe](https://github.com/Kc1t/alethe-orchestrate-skill)
+mede consumo em fluxos de delegação. O benchmark do Hub usa o próprio contrato
+local e mantém os resultados completos de cada tarefa.
+
+No Windows x64 com Python 3.11, três pares de ensaios registraram oito
+tarefas por modo. As contagens do validador foram iguais em todos os pares.
+
+| Métrica por ensaio | Individual | Lote |
+| --- | ---: | ---: |
+| Chamadas de registro e consulta | 16 | 2 |
+| Bytes UTF-8 enviados | 3.192 | 1.897 |
+| Bytes UTF-8 recebidos | 5.216 | 5.340 |
+| Mediana do tempo das chamadas | 4.034,44 ms | 492,11 ms |
+
+O lote economizou requisições e reduziu o volume total de 8.408 para 7.237
+bytes. A saída do lote cresceu 124 bytes com os envelopes e a indentação.

@@ -16,15 +16,20 @@ from ..domain.skills import summarize, validate_skill
 
 CAPABILITY = "skill.validate"
 CONTEXT_MAX_BYTES = 65_536
+BATCH_MAX_ITEMS = 8
 MAX_TTL = 3_600
 RUN_TIMEOUT = 30
 IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 TOKEN = re.compile(r"[A-Za-z0-9_-]{43}")
 TERMINAL = {"completed", "failed", "cancelled"}
 COMMON_FIELDS = {"schemaVersion", "token", "action"}
+SUBMIT_FIELDS = {"requestId", "grantId", "capability", "context"}
 TASK_FIELDS = {
     "discover": set(),
-    "submit": {"requestId", "grantId", "capability", "context"},
+    "discoverBatch": set(),
+    "submit": SUBMIT_FIELDS,
+    "submitBatch": {"requests"},
+    "statusBatch": {"taskIds"},
     **{action: {"taskId"} for action in ("start", "status", "events", "cancel", "audit")},
 }
 
@@ -43,6 +48,12 @@ def _bad(message: str):
 def _id(value, field: str) -> str:
     if not isinstance(value, str) or not IDENTIFIER.fullmatch(value):
         raise _bad(f"Invalid {field}.")
+    return value
+
+
+def _batch_items(value, field: str) -> list:
+    if not isinstance(value, list) or not 1 <= len(value) <= BATCH_MAX_ITEMS:
+        raise _bad(f"{field} must contain 1–{BATCH_MAX_ITEMS} items.")
     return value
 
 
@@ -165,8 +176,20 @@ class Broker:
                     "id": CAPABILITY, "revision": 1, "contextMaxBytes": CONTEXT_MAX_BYTES,
                     "permission": CAPABILITY, "grantRequired": True,
                 }]}
+            if action == "discoverBatch":
+                return {
+                    "maxItems": BATCH_MAX_ITEMS,
+                    "actions": ["submitBatch", "statusBatch"],
+                }
             if action == "submit":
                 return self._submit(db, consumer, request)
+            if action == "submitBatch":
+                return self._submit_batch(db, consumer, request["requests"])
+            if action == "statusBatch":
+                task_ids = [_id(value, "taskId") for value in _batch_items(request["taskIds"], "taskIds")]
+                if len(task_ids) != len(set(task_ids)):
+                    raise _bad("Duplicate taskId in batch.")
+                return {"tasks": [self._view(self._load(db, consumer, task_id)) for task_id in task_ids]}
             task_id = _id(request["taskId"], "taskId")
             task = self._load(db, consumer, task_id)
             if action in {"events", "audit"}:
@@ -208,6 +231,21 @@ class Broker:
         ).fetchall()
         for task in expired:
             self._transition(db, task["id"], "failed", code="grant-expired")
+
+    def _submit_batch(self, db, consumer, value):
+        requests = _batch_items(value, "requests")
+        request_ids = set()
+        grant_ids = set()
+        for request in requests:
+            if not isinstance(request, dict) or set(request) != SUBMIT_FIELDS:
+                raise _bad("Unexpected or missing batch request fields.")
+            request_id = _id(request["requestId"], "requestId")
+            grant_id = _id(request["grantId"], "grantId")
+            if request_id in request_ids or grant_id in grant_ids:
+                raise _bad("Duplicate requestId or grantId in batch.")
+            request_ids.add(request_id)
+            grant_ids.add(grant_id)
+        return {"tasks": [self._submit(db, consumer, request) for request in requests]}
 
     def _submit(self, db, consumer, request):
         request_id = _id(request["requestId"], "requestId")
