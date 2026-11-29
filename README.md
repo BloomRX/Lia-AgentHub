@@ -59,6 +59,9 @@ A auditoria encontrou **oito lacunas** que nenhum dos produtos Lia atende hoje �
       — roda com o Hub desinstalado e prova que o contrato é consumível (IDX-3)
 - [x] **CLI de desenvolvimento**: `diagnostico`, `validate`, `pack`, `export`,
       `index`, `verify-package`, com códigos de saída estáveis
+- [x] **Registro e consulta supervisionados em lote** para `skill.validate`.
+      Cada tarefa exige sua própria concessão e mantém auditoria individual.
+      [Contrato e benchmark](docs/architecture/SUPERVISED-EXECUTION-V1.md)
 - [x] **Diff semântico entre versões**: corpo, `description`, `allowed-tools`
 - [x] **Configuração de host para servidor MCP** para colar no cliente —
       cabeçalho entra como nome, nunca valor
@@ -86,7 +89,9 @@ A auditoria encontrou **oito lacunas** que nenhum dos produtos Lia atende hoje �
 | **Lia Studio** | Sessão, contexto de desenvolvimento, permissões, aprovações, execução de agentes, QA de jogo | Ser o dono exclusivo da biblioteca de capacidades |
 | **Lia Forge** | Providers, modelos, pesos, workflows, pipelines, validação técnica de assets | Catalogar capacidades genéricas |
 
-**A única integração entre o Hub e os demais é arquivo em disco.** Não há runtime, não há API obrigatória, não há serviço residente. Se o Hub for desinstalado, os hosts continuam funcionando.
+Os hosts descobrem a biblioteca por arquivos em disco. A execução de operações
+de primeira parte do Hub usa uma CLI local opcional, com autorização por tarefa.
+Os hosts continuam funcionando quando o Hub está ausente.
 
 ## Princípios
 

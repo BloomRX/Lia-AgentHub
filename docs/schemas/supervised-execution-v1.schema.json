@@ -17,6 +17,21 @@
       "type": "string",
       "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
     },
+    "skillContext": {
+      "type": "object",
+      "required": [
+        "text"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 65536,
+          "description": "At most 65536 UTF-8 bytes after decoding; byte length is enforced by the runtime."
+        }
+      }
+    },
     "request": {
       "oneOf": [
         {
@@ -29,7 +44,10 @@
               "$ref": "#/$defs/token"
             },
             "action": {
-              "const": "discover"
+              "enum": [
+                "discover",
+                "discoverBatch"
+              ]
             }
           },
           "required": [
@@ -62,19 +80,7 @@
               "minLength": 1
             },
             "context": {
-              "type": "object",
-              "required": [
-                "text"
-              ],
-              "additionalProperties": false,
-              "properties": {
-                "text": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 65536,
-                  "description": "At most 65536 UTF-8 bytes after decoding; byte length is enforced by the runtime."
-                }
-              }
+              "$ref": "#/$defs/skillContext"
             }
           },
           "required": [
@@ -85,6 +91,89 @@
             "grantId",
             "capability",
             "context"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "schemaVersion": {
+              "const": 1
+            },
+            "token": {
+              "$ref": "#/$defs/token"
+            },
+            "action": {
+              "const": "submitBatch"
+            },
+            "requests": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 8,
+              "uniqueItems": true,
+              "description": "Each requestId and grantId must also be distinct within the batch; the runtime enforces this.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "requestId": {
+                    "$ref": "#/$defs/identifier"
+                  },
+                  "grantId": {
+                    "$ref": "#/$defs/identifier"
+                  },
+                  "capability": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "context": {
+                    "$ref": "#/$defs/skillContext"
+                  }
+                },
+                "required": [
+                  "requestId",
+                  "grantId",
+                  "capability",
+                  "context"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "schemaVersion",
+            "token",
+            "action",
+            "requests"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "schemaVersion": {
+              "const": 1
+            },
+            "token": {
+              "$ref": "#/$defs/token"
+            },
+            "action": {
+              "const": "statusBatch"
+            },
+            "taskIds": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 8,
+              "uniqueItems": true,
+              "items": {
+                "$ref": "#/$defs/identifier"
+              }
+            }
+          },
+          "required": [
+            "schemaVersion",
+            "token",
+            "action",
+            "taskIds"
           ],
           "additionalProperties": false
         },
@@ -239,7 +328,43 @@
                   "additionalProperties": false
                 },
                 {
+                  "type": "object",
+                  "properties": {
+                    "maxItems": {
+                      "const": 8
+                    },
+                    "actions": {
+                      "const": [
+                        "submitBatch",
+                        "statusBatch"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "maxItems",
+                    "actions"
+                  ],
+                  "additionalProperties": false
+                },
+                {
                   "$ref": "#/$defs/task"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "tasks": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 8,
+                      "items": {
+                        "$ref": "#/$defs/task"
+                      }
+                    }
+                  },
+                  "required": [
+                    "tasks"
+                  ],
+                  "additionalProperties": false
                 },
                 {
                   "$ref": "#/$defs/ledger"
