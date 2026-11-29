@@ -23,9 +23,12 @@ from pathlib import Path
 from .app import AgentHub
 
 
-def _json(obj) -> None:
+def _json(obj, *, compact: bool = False) -> None:
     # Redirecionamentos no Windows podem usar uma página de código legada.
-    print(json.dumps(obj, ensure_ascii=True, indent=2))
+    print(json.dumps(
+        obj, ensure_ascii=True, indent=None if compact else 2,
+        separators=(",", ":") if compact else None,
+    ))
 
 
 def _erro(msg: str, codigo: int = 2) -> int:
@@ -523,7 +526,8 @@ def build_parser(prog: str = "lia-agenthub") -> argparse.ArgumentParser:
 def _execution_parser(sub) -> None:
     command = sub.add_parser("execution", help="contrato local de execução supervisionada")
     actions = command.add_subparsers(dest="execution_cmd", required=True)
-    actions.add_parser("call", help="lê uma chamada JSON pelo stdin")
+    call = actions.add_parser("call", help="lê uma chamada JSON pelo stdin")
+    call.add_argument("--compact", action="store_true", help="emite JSON em uma linha")
     actions.add_parser("init", help="operador: inicializa a autoridade local uma vez")
     actions.add_parser("provision", help="operador: registra um consumidor").add_argument("consumer")
     grant = actions.add_parser("grant", help="operador: emite autorização temporária")
@@ -547,6 +551,7 @@ def cmd_execution(args) -> int:
     from .adapters.paths_resolver import resolve_locations
     from .adapters.supervised_execution import Broker, ExecutionError
 
+    compact = getattr(args, "compact", False)
     try:
         locations = resolve_locations(Path(args.home) if args.home else None)
         broker = Broker(locations.home / "SupervisedExecution")
@@ -571,13 +576,15 @@ def cmd_execution(args) -> int:
                 else:
                     result = broker.grant(args.consumer, args.ttl)
     except ExecutionError as exc:
-        _json({"schemaVersion": 1, "ok": False, "error": {"code": exc.code, "message": exc.message}})
+        _json({"schemaVersion": 1, "ok": False, "error": {"code": exc.code, "message": exc.message}},
+              compact=compact)
         return 1
     except (OSError, sqlite3.Error):
         _json({"schemaVersion": 1, "ok": False, "error": {
-            "code": "unavailable", "message": "Armazenamento de execução indisponível."}})
+            "code": "unavailable", "message": "Armazenamento de execução indisponível."}},
+            compact=compact)
         return 1
-    _json({"schemaVersion": 1, "ok": True, "result": result})
+    _json({"schemaVersion": 1, "ok": True, "result": result}, compact=compact)
     return 0
 
 
