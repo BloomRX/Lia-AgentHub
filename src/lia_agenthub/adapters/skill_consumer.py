@@ -20,6 +20,11 @@ from .safe_extract import MAX_FILES, MAX_SINGLE, MAX_TOTAL_BYTES, inspect_direct
 MAX_CONTEXT_BYTES = 64 * 1024
 
 
+class ContextBudgetExceeded(ValueError):
+    def __init__(self) -> None:
+        super().__init__("O texto selecionado excede a franquia de leitura em bytes.")
+
+
 def _read_json(data: bytes) -> object:
     try:
         return json.loads(data)
@@ -273,8 +278,11 @@ def _verified_member(package: zipfile.ZipFile, entry: zipfile.ZipInfo, expected:
 
 def read_context(lock_path: Path, package_path: Path, member: str = "SKILL.md", *,
                  dependencies: tuple[tuple[Path, Path], ...] = (),
-                 revocations: Path | None = None) -> dict:
-    """Read one text member from a pinned package without extracting anything."""
+                 revocations: Path | None = None,
+                 max_bytes: int = MAX_CONTEXT_BYTES) -> dict:
+    """Read one pinned text member within the caller's byte budget."""
+    if type(max_bytes) is not int or not 0 <= max_bytes <= MAX_CONTEXT_BYTES:
+        raise ValueError("A franquia deve ser um número inteiro entre 0 e 65.536 bytes.")
     if not isinstance(member, str) or "*" in member or "?" in member:
         raise ValueError("Selecione SKILL.md ou um arquivo .md ou .txt de references/.")
     safe = validate_relative(member)
@@ -291,6 +299,8 @@ def read_context(lock_path: Path, package_path: Path, member: str = "SKILL.md", 
         entry, expected = payload[member]
         if entry.file_size > MAX_CONTEXT_BYTES:
             raise ValueError("O contexto excede o limite de 64 KiB.")
+        if entry.file_size > max_bytes:
+            raise ContextBudgetExceeded()
         content = _verified_member(package, entry, expected)
     try:
         text = content.decode("utf-8")
