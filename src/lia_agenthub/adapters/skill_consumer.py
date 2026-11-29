@@ -1,4 +1,4 @@
-"""Offline materialization of an explicitly pinned Skill package."""
+"""Offline consumption of an explicitly pinned Skill package."""
 from __future__ import annotations
 
 import io
@@ -6,20 +6,32 @@ import json
 import re
 import stat
 import zipfile
+import zlib
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import UUID
 
 from ..domain.integrity import sha256_bytes, tree_hash
-from ..domain.paths import validate_relative
+from ..domain.paths import looks_like_script, validate_relative
 from .safe_extract import MAX_FILES, MAX_SINGLE, MAX_TOTAL_BYTES, inspect_directory, stat_import_path
+
+
+MAX_CONTEXT_BYTES = 64 * 1024
+
+
+def _read_json(data: bytes) -> object:
+    try:
+        return json.loads(data)
+    except RecursionError:
+        raise ValueError("O JSON excede a profundidade aceita.") from None
 
 
 def read_lock(lock_path: Path) -> dict:
     lock_stat = stat_import_path(lock_path)
     if not stat.S_ISREG(lock_stat.st_mode) or lock_stat.st_size > MAX_SINGLE:
         raise ValueError("Manifesto de consumo excede o limite de tamanho.")
-    lock = json.loads(lock_path.read_bytes())
+    lock = _read_json(lock_path.read_bytes())
     if not isinstance(lock, dict) or type(lock.get("lockVersion")) is not int or lock["lockVersion"] != 1:
         raise ValueError("Versão do manifesto de consumo desconhecida.")
     keys = ("skillId", "capabilityId", "version", "packageSha256", "treeSha256", "profile")
@@ -59,7 +71,7 @@ def read_revocations(path: Path) -> set[tuple[str, int]]:
     metadata = stat_import_path(path)
     if not stat.S_ISREG(metadata.st_mode) or metadata.st_size > MAX_SINGLE:
         raise ValueError("Lista de revogações inválida.")
-    document = json.loads(path.read_bytes())
+    document = _read_json(path.read_bytes())
     if (not isinstance(document, dict) or type(document.get("revocationVersion")) is not int
             or document["revocationVersion"] != 1 or not isinstance(document.get("revisions"), list)
             or len(document["revisions"]) > 10000):
@@ -127,85 +139,187 @@ def _verify_dependencies(lock: dict, sources: tuple[tuple[Path, Path], ...],
         raise ValueError("Dependência local fornecida sem referência no manifesto.")
 
 
-def materialize(lock_path: Path, package_path: Path, destination: Path, *,
-                dependencies: tuple[tuple[Path, Path], ...] = (),
-                revocations: Path | None = None) -> dict:
-    """Verify the dependency closure and package before preparing a new directory."""
+def _available_package(lock_path: Path, package_path: Path,
+                       dependencies: tuple[tuple[Path, Path], ...], revocations: Path | None) -> dict:
     lock = read_lock(lock_path)
     revoked = read_revocations(revocations) if revocations is not None else set()
     _require_available(lock, revoked)
     _verify_dependencies(lock, dependencies, revoked)
-    skill_id, revision = lock["skillId"], lock["revision"]
     package_stat = stat_import_path(package_path)
     if not stat.S_ISREG(package_stat.st_mode) or package_stat.st_size > MAX_TOTAL_BYTES:
         raise ValueError("Pacote inválido ou grande demais.")
-    if destination.exists() or destination.is_symlink():
-        raise ValueError("O destino já existe. Escolha uma pasta nova.")
+    return lock
 
+
+def _require_regular_entry(entry: zipfile.ZipInfo) -> None:
+    mode = stat.S_IFMT(entry.external_attr >> 16)
+    special_attributes = stat.FILE_ATTRIBUTE_DIRECTORY | stat.FILE_ATTRIBUTE_REPARSE_POINT
+    if entry.is_dir() or mode not in (0, stat.S_IFREG) or entry.external_attr & special_attributes:
+        raise ValueError("O pacote contém link ou arquivo especial.")
+    if entry.flag_bits & 0x1:
+        raise ValueError("O pacote contém entrada criptografada.")
+
+
+def _read_archive_entry(package: zipfile.ZipFile, entry: zipfile.ZipInfo) -> bytes:
+    content = bytearray()
+    try:
+        with package.open(entry) as stream:
+            while chunk := stream.read(min(64 * 1024, entry.file_size - len(content) + 1)):
+                content.extend(chunk)
+                if len(content) > entry.file_size:
+                    raise ValueError("O conteúdo excede o tamanho declarado da entrada.")
+    except (EOFError, OSError, RuntimeError, zipfile.BadZipFile, zlib.error) as error:
+        raise ValueError("Não foi possível descompactar a entrada do pacote.") from error
+    if len(content) != entry.file_size:
+        raise ValueError("O conteúdo diverge do tamanho declarado da entrada.")
+    return bytes(content)
+
+
+def _read_metadata(package: zipfile.ZipFile, name: str, label: str) -> dict:
+    try:
+        entry = package.getinfo(name)
+    except KeyError as error:
+        raise ValueError(f"{label} ausente no pacote.") from error
+    _require_regular_entry(entry)
+    if entry.file_size > MAX_SINGLE:
+        raise ValueError(f"{label} excede o limite.")
+    result = _read_json(_read_archive_entry(package, entry))
+    if not isinstance(result, dict):
+        raise ValueError(f"{label} inválido.")
+    return result
+
+
+def _declared_payload(package: zipfile.ZipFile, lock: dict) -> dict[str, tuple[zipfile.ZipInfo, str]]:
+    entries = package.infolist()
+    if len(entries) > MAX_FILES or sum(item.file_size for item in entries) > MAX_TOTAL_BYTES:
+        raise ValueError("O pacote excede os limites de materialização.")
+    if any(entry.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED) for entry in entries):
+        raise ValueError("O pacote contém um método de compressão incompatível.")
+    canonical_names = {entry.filename.casefold() for entry in entries}
+    if len(canonical_names) != len(entries) or any(entry.orig_filename != entry.filename for entry in entries):
+        raise ValueError("O pacote contém entradas repetidas ou caminhos ambíguos.")
+    manifest = _read_metadata(package, "manifest.json", "O manifesto do pacote")
+    if (type(manifest.get("formatVersion")) is not int or manifest["formatVersion"] != 1
+            or (manifest.get("type"), manifest.get("id"), manifest.get("version")) != (
+                "agent-skill", lock["capabilityId"], lock["version"]
+            )):
+        raise ValueError("O manifesto do pacote diverge da Skill fixada.")
+    provenance = _read_metadata(package, "provenance.json", "A procedência")
+    source = provenance.get("source")
+    if not isinstance(source, dict) or source.get("upstream") != f"{lock['skillId']}:{lock['revision']}":
+        raise ValueError("A procedência diverge da revisão da oficina.")
+
+    payload_manifest = manifest.get("payload")
+    if not isinstance(payload_manifest, dict) or payload_manifest.get("root") != "payload/":
+        raise ValueError("Manifesto de payload inválido.")
+    declared = payload_manifest.get("files")
+    if not isinstance(declared, list) or not 1 <= len(declared) <= MAX_FILES:
+        raise ValueError("Lista de arquivos do payload inválida.")
+    declared_by_path = {}
+    for item in declared:
+        if (not isinstance(item, dict) or not isinstance(item.get("path"), str)
+                or not isinstance(item.get("sha256"), str) or not re.fullmatch(r"[a-f0-9]{64}", item["sha256"])
+                or type(item.get("size")) is not int or not 0 <= item["size"] <= MAX_SINGLE):
+            raise ValueError("Arquivo declarado com caminho, tamanho ou SHA-256 inválido.")
+        declared_by_path[item["path"]] = item
+
+    payload = {entry.filename.removeprefix("payload/"): entry for entry in entries
+               if entry.filename.startswith("payload/")}
+    if len(declared) != len(declared_by_path) or payload.keys() != declared_by_path.keys():
+        raise ValueError("O payload diverge da lista declarada de arquivos.")
+
+    result = {}
+    directory_spellings = {}
+    for rel, entry in payload.items():
+        safe = validate_relative(rel)
+        if safe.posix != rel:
+            raise ValueError("O payload contém caminhos ambíguos.")
+        for length in range(1, len(safe.parts)):
+            spelling = "/".join(safe.parts[:length])
+            canonical = spelling.casefold()
+            if (f"payload/{canonical}" in canonical_names
+                    or directory_spellings.setdefault(canonical, spelling) != spelling):
+                raise ValueError("O payload contém caminhos ambíguos.")
+        _require_regular_entry(entry)
+        declared_entry = declared_by_path[rel]
+        if entry.file_size != declared_entry["size"]:
+            raise ValueError("O tamanho do arquivo diverge do manifesto.")
+        result[rel] = (entry, declared_entry["sha256"])
+
+    digest = tree_hash({rel: expected for rel, (_, expected) in result.items()})
+    hashes = manifest.get("hashes")
+    if ("SKILL.md" not in result or digest != lock["treeSha256"]
+            or not isinstance(hashes, dict) or digest != hashes.get("treeHash")):
+        raise ValueError("A árvore da Skill diverge da revisão fixada.")
+    return result
+
+
+@contextmanager
+def _pinned_package(package_path: Path, lock: dict):
     with package_path.open("rb") as stream:
         data = stream.read(MAX_TOTAL_BYTES + 1)
     if len(data) > MAX_TOTAL_BYTES or sha256_bytes(data) != lock["packageSha256"]:
         raise ValueError("O SHA-256 do pacote diverge da revisão fixada.")
     with zipfile.ZipFile(io.BytesIO(data)) as package:
-        entries = package.infolist()
-        if len(entries) > MAX_FILES or sum(item.file_size for item in entries) > MAX_TOTAL_BYTES:
-            raise ValueError("O pacote excede os limites de materialização.")
-        names = [item.filename for item in entries]
-        if len(names) != len(set(names)):
-            raise ValueError("O pacote contém entradas repetidas.")
-        manifest_entry = package.getinfo("manifest.json")
-        if manifest_entry.file_size > MAX_SINGLE:
-            raise ValueError("O manifesto do pacote excede o limite.")
-        manifest = json.loads(package.read(manifest_entry))
-        if (manifest["formatVersion"], manifest["type"], manifest["id"], manifest["version"]) != (
-            1, "agent-skill", lock["capabilityId"], lock["version"]
-        ):
-            raise ValueError("O manifesto do pacote diverge da Skill fixada.")
-        provenance_entry = package.getinfo("provenance.json")
-        if provenance_entry.file_size > MAX_SINGLE:
-            raise ValueError("A procedência excede o limite.")
-        provenance = json.loads(package.read(provenance_entry))
-        if provenance["source"]["upstream"] != f"{skill_id}:{revision}":
-            raise ValueError("A procedência diverge da revisão da oficina.")
-        declared = manifest["payload"]["files"]
-        declared_by_path = {item["path"]: item for item in declared}
-        payload = [item for item in entries if item.filename.startswith("payload/")]
-        if len(declared) != len(declared_by_path) or {
-            item.filename.removeprefix("payload/") for item in payload
-        } != set(declared_by_path):
-            raise ValueError("O payload diverge da lista declarada de arquivos.")
+        yield package, _declared_payload(package, lock)
 
+
+def _verified_member(package: zipfile.ZipFile, entry: zipfile.ZipInfo, expected: str) -> bytes:
+    content = _read_archive_entry(package, entry)
+    if sha256_bytes(content) != expected:
+        raise ValueError("O SHA-256 do arquivo diverge do manifesto.")
+    return content
+
+
+def read_context(lock_path: Path, package_path: Path, member: str = "SKILL.md", *,
+                 dependencies: tuple[tuple[Path, Path], ...] = (),
+                 revocations: Path | None = None) -> dict:
+    """Read one text member from a pinned package without extracting anything."""
+    if not isinstance(member, str) or "*" in member or "?" in member:
+        raise ValueError("Selecione SKILL.md ou um arquivo .md ou .txt de references/.")
+    safe = validate_relative(member)
+    if safe.posix != member or (member != "SKILL.md" and (
+        len(safe.parts) < 2 or safe.parts[0] != "references" or looks_like_script(safe.parts)
+        or not safe.parts[-1].lower().endswith((".md", ".txt"))
+    )):
+        raise ValueError("Selecione SKILL.md ou um arquivo .md ou .txt de references/.")
+
+    lock = _available_package(lock_path, package_path, dependencies, revocations)
+    with _pinned_package(package_path, lock) as (package, payload):
+        if member not in payload:
+            raise ValueError("O arquivo selecionado não foi declarado no pacote.")
+        entry, expected = payload[member]
+        if entry.file_size > MAX_CONTEXT_BYTES:
+            raise ValueError("O contexto excede o limite de 64 KiB.")
+        content = _verified_member(package, entry, expected)
+    try:
+        text = content.decode("utf-8")
+    except UnicodeDecodeError:
+        raise ValueError("O contexto não está em UTF-8 válido.") from None
+    return {**dependency_pin(lock), "path": member, "sha256": expected, "text": text, "bytes": len(content)}
+
+
+def materialize(lock_path: Path, package_path: Path, destination: Path, *,
+                dependencies: tuple[tuple[Path, Path], ...] = (),
+                revocations: Path | None = None) -> dict:
+    """Verify the dependency closure and package before preparing a new directory."""
+    lock = _available_package(lock_path, package_path, dependencies, revocations)
+    if destination.exists() or destination.is_symlink():
+        raise ValueError("O destino já existe. Escolha uma pasta nova.")
+
+    with _pinned_package(package_path, lock) as (package, payload):
         destination.parent.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(prefix=".lia-skill-", dir=destination.parent) as temporary:
             staging = Path(temporary) / "skill"
             staging.mkdir()
-            hashes = {}
-            seen = set()
-            for item in payload:
-                rel = item.filename.removeprefix("payload/")
-                safe = validate_relative(rel)
-                canonical = safe.posix.casefold()
-                if safe.posix != rel or canonical in seen or item.is_dir():
-                    raise ValueError("O payload contém caminhos ambíguos.")
-                seen.add(canonical)
-                mode = stat.S_IFMT(item.external_attr >> 16)
-                if mode not in (0, stat.S_IFREG) or item.external_attr & 0x400:
-                    raise ValueError("O payload contém link ou arquivo especial.")
-                if item.file_size > MAX_SINGLE or item.file_size != declared_by_path[rel]["size"]:
-                    raise ValueError("O tamanho do arquivo diverge do manifesto.")
-                content = package.read(item)
-                hashes[rel] = sha256_bytes(content)
-                if hashes[rel] != declared_by_path[rel]["sha256"]:
-                    raise ValueError("O SHA-256 do arquivo diverge do manifesto.")
-                target = staging / safe.posix
+            for rel, (entry, expected) in payload.items():
+                content = _verified_member(package, entry, expected)
+                target = staging / rel
                 target.parent.mkdir(parents=True, exist_ok=True)
                 with target.open("xb") as output:
                     output.write(content)
-            digest = tree_hash(hashes)
-            if "SKILL.md" not in hashes or digest != lock["treeSha256"] or digest != manifest["hashes"]["treeHash"]:
-                raise ValueError("A árvore da Skill diverge da revisão fixada.")
             if destination.exists() or destination.is_symlink():
                 raise ValueError("O destino passou a existir durante a operação.")
             staging.rename(destination)
 
-    return {"path": str(destination), "treeSha256": digest, "profile": lock["profile"]}
+    return {"path": str(destination), "treeSha256": lock["treeSha256"], "profile": lock["profile"]}

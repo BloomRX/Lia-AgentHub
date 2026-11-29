@@ -325,3 +325,96 @@ def test_revogacao_preserva_historico_e_bloqueia_consumo_offline(tmp_path, capsy
     assert "revogada" in run("materialize", child_pin, child_package, denied,
                              "--dependency", pin, destination, "--revocations", revoked, status=1)
     assert not denied.exists()
+
+
+def test_leitura_seletiva_verifica_pin_sem_descompactar_anexos(tmp_path, capsys, monkeypatch):
+    from hashlib import sha256
+
+    source = tmp_path / "fonte"
+    references = source / "references"
+    assets = source / "assets"
+    references.mkdir(parents=True)
+    assets.mkdir()
+    body = "---\nname: seletiva\ndescription: Skill com referências\n---\n\n[Guia](references/guia.md)\n"
+    guide = "Referência selecionável → decisão.\n"
+    (source / "SKILL.md").write_bytes(body.encode())
+    (references / "guia.md").write_bytes(guide.encode())
+    (references / "outro.md").write_text("Outro trecho privado.", encoding="utf-8")
+    (references / "grande.txt").write_bytes(b"z" * 65537)
+    (assets / "fixture.bin").write_bytes(b"\x00\x01" * 262144)
+
+    def run(home, *args, status=0):
+        assert main(["--home", str(home), "skill", *map(str, args)]) == status
+        output = capsys.readouterr()
+        if status == 0:
+            assert not output.err
+            return json.loads(output.out)
+        assert not output.out
+        return output.err
+
+    hub = tmp_path / "hub"
+    pack = run(hub, "create", source)
+    skill_id = pack["id"]
+    run(hub, "publish", skill_id, 1)
+    package = run(hub, "pack", skill_id, 1, "--profile", "lia-studio")
+    pin = package["lock"]
+    lock = tmp_path / "pin.json"
+    lock.write_text(json.dumps(pin), encoding="utf-8")
+    host = tmp_path / "host"
+    opened = []
+    read_sizes = []
+    original_open = zipfile.ZipFile.open
+    original_read = zipfile.ZipExtFile.read
+
+    def observe(package, member, *args, **kwargs):
+        opened.append(member.filename if isinstance(member, zipfile.ZipInfo) else member)
+        return original_open(package, member, *args, **kwargs)
+
+    def observe_read(stream, size=-1):
+        read_sizes.append(size)
+        return original_read(stream, size)
+
+    with monkeypatch.context() as check:
+        check.setattr(zipfile.ZipFile, "open", observe)
+        check.setattr(zipfile.ZipExtFile, "read", observe_read)
+        for path, expected in [("SKILL.md", body), ("references/guia.md", guide)]:
+            opened.clear()
+            selected = run(host, "read-context", lock, package["path"], "--member", path)
+            assert selected == {
+                "skillId": pin["skillId"], "revision": 1, "treeSha256": pin["treeSha256"],
+                "path": path, "text": expected, "bytes": len(expected.encode()),
+                "sha256": sha256(expected.encode()).hexdigest(),
+            }
+            assert {name for name in opened if name.startswith("payload/")} == {f"payload/{path}"}
+        for invalid in ("../SKILL.md", "references/*.md", "references/grande.txt", "assets/fixture.bin",
+                        "references/ausente.md", "references/Guia.md"):
+            opened.clear()
+            error = run(host, "read-context", lock, package["path"], "--member", invalid, status=1)
+            assert "Não foi possível verificar" in error and str(tmp_path) not in error
+            assert not any(name.startswith("payload/") for name in opened)
+        assert read_sizes and all(0 < size <= 65536 for size in read_sizes)
+
+    assert run(host, "read-context", lock, package["path"])["text"] == body
+    assert not host.exists()
+
+    changed_package = tmp_path / "alterado.zip"
+    with zipfile.ZipFile(package["path"]) as original, zipfile.ZipFile(changed_package, "w") as changed:
+        for entry in original.infolist():
+            content = original.read(entry)
+            changed.writestr(entry, b"Nota alterada." if entry.filename == "payload/SKILL.md" else content)
+    changed_lock = tmp_path / "alterado.json"
+    changed_lock.write_text(json.dumps({**pin, "packageSha256": sha256(changed_package.read_bytes()).hexdigest()}),
+                            encoding="utf-8")
+    assert "Não foi possível verificar" in run(host, "read-context", changed_lock, changed_package, status=1)
+
+    invalid_lock = tmp_path / "invalido.json"
+    invalid_lock.write_text("[" * 2048 + "]" * 2048, encoding="utf-8")
+    error = run(host, "read-context", invalid_lock, package["path"], status=1)
+    assert "Não foi possível verificar" in error and "Traceback" not in error and str(tmp_path) not in error
+
+    run(hub, "revoke", skill_id, 1, "--reason", "QA")
+    revoked = tmp_path / "retiradas.json"
+    revoked.write_text(json.dumps(run(hub, "revocations")), encoding="utf-8")
+    assert "Não foi possível verificar" in run(host, "read-context", lock, package["path"],
+                                                 "--revocations", revoked, status=1)
+    assert not host.exists()

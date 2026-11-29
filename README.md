@@ -64,6 +64,8 @@ A auditoria encontrou **oito lacunas** que nenhum dos produtos Lia atende hoje �
       Cada tarefa exige sua própria concessão e mantém auditoria individual.
       [Contrato e benchmark](docs/architecture/SUPERVISED-EXECUTION-V1.md)
 - [x] **Diff semântico entre versões**: corpo, `description`, `allowed-tools`
+- [x] **Leitura seletiva de Skills fixadas** com `skill read-context`.
+      [Contrato e medição em Windows](docs/operations/SKILL-CONTEXT-SELECTIVE.md)
 - [x] **Configuração de host para servidor MCP** para colar no cliente —
       cabeçalho entra como nome, nunca valor
 - [x] **Controle de rede do WebView2** por argumentos documentados

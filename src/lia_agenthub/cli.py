@@ -421,6 +421,23 @@ def cmd_materialize_skill(args) -> int:
     return 0
 
 
+def cmd_read_skill_context(args) -> int:
+    import zipfile
+
+    from .adapters.skill_consumer import read_context
+    from .domain.errors import SecurityError
+
+    try:
+        sources = tuple((Path(pin), Path(directory)) for pin, directory in args.dependency)
+        revocations = Path(args.revocations) if args.revocations else None
+        result = read_context(Path(args.lock), Path(args.package), args.member,
+                              dependencies=sources, revocations=revocations)
+    except (OSError, ValueError, KeyError, TypeError, SecurityError, zipfile.BadZipFile):
+        return _erro("Não foi possível verificar a revisão e o texto selecionado.", 1)
+    _json(result)
+    return 0
+
+
 def _skill_parser(sub) -> None:
     skill = sub.add_parser("skill", help="edita e versiona Skills na oficina local")
     actions = skill.add_subparsers(dest="skill_cmd", required=True)
@@ -469,6 +486,15 @@ def _skill_parser(sub) -> None:
                              metavar=("LOCK", "DIRETORIO"), help="dependência local já materializada")
     materialize.add_argument("--revocations", help="lista local de revisões revogadas")
     materialize.set_defaults(func=cmd_materialize_skill)
+
+    context = actions.add_parser("read-context", help="lê um texto de uma Skill local fixada")
+    context.add_argument("lock", help="manifesto de consumo JSON")
+    context.add_argument("package", help="pacote .lia-capability local")
+    context.add_argument("--member", default="SKILL.md", help="SKILL.md ou um arquivo .md/.txt em references/")
+    context.add_argument("--dependency", action="append", nargs=2, default=[],
+                         metavar=("LOCK", "DIRETORIO"), help="dependência local já materializada")
+    context.add_argument("--revocations", help="lista local de revisões revogadas")
+    context.set_defaults(func=cmd_read_skill_context)
 
 
 def build_parser(prog: str = "lia-agenthub") -> argparse.ArgumentParser:
