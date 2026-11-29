@@ -60,6 +60,7 @@ A auditoria encontrou **oito lacunas** que nenhum dos produtos Lia atende hoje �
 - [x] **CLI de desenvolvimento**: `diagnostico`, `validate`, `pack`, `export`,
       `index`, `verify-package`, com códigos de saída estáveis
 - [x] **Registro e consulta supervisionados em lote** para `skill.validate`.
+- [x] **Recuperação supervisionada opt-in** da mesma validação, com prazo original e resultado protegido contra gravação tardia.
       Cada tarefa exige sua própria concessão e mantém auditoria individual.
       [Contrato e benchmark](docs/architecture/SUPERVISED-EXECUTION-V1.md)
 - [x] **Diff semântico entre versões**: corpo, `description`, `allowed-tools`

@@ -333,3 +333,224 @@ def test_running_cancel_discards_validator_result(broker_calls, monkeypatch):
     assert [event["state"] for event in call("events", taskId=task_id)["events"]] == [
         "queued", "running", "cancelled",
     ]
+
+
+@pytest.fixture
+def recovery_cli(tmp_path):
+    broker = execution.Broker(tmp_path / "SupervisedExecution")
+    token = broker.provision("lia-project")["token"]
+    other = broker.provision("other-host")["token"]
+    grant = broker.grant("lia-project", 60)
+    text = "---\nname: sample\ndescription: Recovery test\n---\n\nPrivate recovery sentinel.\n"
+
+    def payload(action, bearer=token, **fields):
+        return {"schemaVersion": 1, "token": bearer, "action": action, **fields}
+
+    def call(action, **fields):
+        response = invoke(tmp_path, "call", payload=payload(action, **fields))
+        output = json.dumps(response)
+        assert all(secret not in output for secret in (token, other, "Private recovery sentinel"))
+        return response
+
+    queued = call("submit", requestId="recovery-request", grantId=grant["grantId"],
+                  capability="skill.validate", context={"text": text})["result"]
+    return broker, call, payload, other, text, queued
+
+
+def test_recovers_same_task_after_real_executor_process_is_terminated(tmp_path, recovery_cli):
+    import sqlite3
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+    from contextlib import closing
+
+    broker, call, payload, other, text, queued = recovery_cli
+    task_id = queued["taskId"]
+    discovery = call("discoverRecovery")["result"]
+    assert discovery == {
+        "leaseSeconds": 5, "maxAttempts": 2,
+        "actions": ["lookupRequest", "startRecoverable", "recover"],
+    }
+    assert call("lookupRequest", requestId="recovery-request")["result"] == queued
+
+    # A real second process holds the same SQLite-backed task in the validator.
+    # Its readiness line comes only after the running transaction commits.
+    worker = """
+import json
+from pathlib import Path
+import sys
+from lia_agenthub.adapters import supervised_execution as execution
+
+def await_parent(_text):
+    print('validator-entered', flush=True)
+    sys.stdin.buffer.readline()
+    raise RuntimeError('parent should have terminated the process')
+
+execution.validate_skill = await_parent
+execution.Broker(Path(sys.argv[1])).call(json.loads(sys.stdin.buffer.readline()))
+"""
+    process = subprocess.Popen(
+        [sys.executable, "-c", worker, str(broker.db.parent)],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        env={**os.environ, "PYTHONPATH": str(PROJECT_ROOT / "src")},
+    )
+    try:
+        process.stdin.write(json.dumps(payload("startRecoverable", taskId=task_id)).encode() + b"\n")
+        process.stdin.flush()
+        with ThreadPoolExecutor(max_workers=1) as reader:
+            ready = reader.submit(process.stdout.readline)
+            try:
+                assert ready.result(timeout=10).strip() == b"validator-entered"
+            finally:
+                if process.poll() is None:
+                    process.kill()
+        assert process.wait(timeout=10) != 0
+        assert process.stderr.read() == b""
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait(timeout=10)
+        for stream in (process.stdin, process.stdout, process.stderr):
+            stream.close()
+
+    with closing(sqlite3.connect(broker.db)) as db:
+        state, context, deadline = db.execute(
+            "SELECT state,context,deadline FROM tasks WHERE id=?", (task_id,),
+        ).fetchone()
+        last_event_at = db.execute("SELECT MAX(at) FROM events WHERE task_id=?", (task_id,)).fetchone()[0]
+    assert (state, context) == ("running", None)
+    assert last_event_at < deadline
+    assert_execution_error(call("lookupRequest", bearer=other, requestId="recovery-request"), "not-found")
+    assert_execution_error(call("recover", bearer=other, taskId=task_id, context={"text": text}), "not-found")
+    assert_execution_error(call("recover", taskId=task_id, context={"text": "changed"}), "conflict")
+    assert_execution_error(call("recover", taskId=task_id, context={"text": text, "path": "elsewhere"}),
+                           "invalid-request")
+    # The audit clock is integral. Its next second bounds when the five-second
+    # lease can end, so the real CLI below can claim without a test clock.
+    time.sleep(max(0, last_event_at + 1 + discovery["leaseSeconds"] - time.time()))
+    done = call("recover", taskId=task_id, context={"text": text})["result"]
+    assert done["state"] == "completed"
+    assert done["taskId"] == task_id
+    assert done["result"] == {"counts": execution.summarize(execution.validate_skill(text))}
+    assert call("lookupRequest", requestId="recovery-request")["result"] == done
+    assert call("recover", taskId=task_id, context={"text": text})["result"] == done
+    audit = call("audit", taskId=task_id)["result"]["events"]
+    assert [event["state"] for event in audit] == ["queued", "running", "running", "completed"]
+    assert [event["sequence"] for event in audit] == [1, 2, 3, 4]
+    assert all(event["code"] is None for event in audit)
+
+
+def test_recovery_fences_original_worker_and_limits_attempts(broker_calls, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event, Lock
+    from types import SimpleNamespace
+
+    call, submit = broker_calls
+    now = [execution.time.time()]
+    monkeypatch.setattr(execution, "time", SimpleNamespace(time=lambda: now[0]))
+    original_entered, recovery_entered = Event(), Event()
+    release_original, release_recovery = Event(), Event()
+    invoked, guard = [], Lock()
+    validator = execution.validate_skill
+
+    def wait_in_validator(text):
+        with guard:
+            invoked.append(text)
+            attempt = len(invoked)
+        if attempt == 1:
+            original_entered.set()
+            if release_original.wait(10):
+                raise ValueError("discarded original result")
+        elif attempt == 2:
+            recovery_entered.set()
+            if release_recovery.wait(10):
+                return validator(text)
+        raise AssertionError("unexpected validation attempt or unreleased test barrier")
+
+    monkeypatch.setattr(execution, "validate_skill", wait_in_validator)
+    task_id = submit()
+    fields = {"taskId": task_id, "context": {"text": "bound context"}}
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        original = pool.submit(call, "startRecoverable", taskId=task_id)
+        try:
+            assert original_entered.wait(5)
+            with pytest.raises(execution.ExecutionError) as before:
+                call("recover", **fields)
+            assert before.value.code == "lease-active"
+            now[0] += 6
+            recovering = pool.submit(call, "recover", **fields)
+            assert recovery_entered.wait(5)
+            with pytest.raises(execution.ExecutionError) as duplicate:
+                call("recover", **fields)
+            assert duplicate.value.code == "lease-active"
+            now[0] += 6
+            with pytest.raises(execution.ExecutionError) as exhausted:
+                call("recover", **fields)
+            assert exhausted.value.code == "recovery-exhausted"
+            release_original.set()
+            stale = original.result(timeout=5)
+            assert stale["state"] == "running"
+            assert stale["result"] is None and stale["error"] is None
+        finally:
+            release_original.set()
+            release_recovery.set()
+        recovered = recovering.result(timeout=5)
+    assert recovered["state"] == "completed"
+    assert call("status", taskId=task_id) == recovered
+    assert invoked == ["bound context", "bound context"]
+
+
+@pytest.mark.parametrize("terminal_reason", ["cancel", "original-deadline", "grant-deadline"])
+def test_recovery_preserves_original_deadline_and_cancellation(tmp_path, monkeypatch, terminal_reason):
+    from types import SimpleNamespace
+
+    broker = execution.Broker(tmp_path)
+    token = broker.provision("lia-project")["token"]
+    now = [execution.time.time()]
+    monkeypatch.setattr(execution, "time", SimpleNamespace(time=lambda: now[0]))
+    grant = broker.grant("lia-project", 12 if terminal_reason == "grant-deadline" else 120)
+    context = {"text": "bound context"}
+
+    def call(action, **fields):
+        return broker.call({"schemaVersion": 1, "action": action, "token": token, **fields})
+
+    task_id = call("submit", requestId="request", grantId=grant["grantId"],
+                   capability=execution.CAPABILITY, context=context)["taskId"]
+    original_start = now[0]
+    invocations = []
+
+    def simulate_worker(text):
+        invocations.append(text)
+        if len(invocations) == 1:
+            # BaseException interrupts the executor with running state committed.
+            raise KeyboardInterrupt
+        if terminal_reason == "cancel":
+            assert call("cancel", taskId=task_id)["state"] == "cancelled"
+        elif terminal_reason == "grant-deadline":
+            now[0] = grant["expiresAt"]
+        else:
+            now[0] = original_start + 30
+        return []
+
+    monkeypatch.setattr(execution, "validate_skill", simulate_worker)
+    with pytest.raises(KeyboardInterrupt):
+        call("startRecoverable", taskId=task_id)
+    now[0] += 6
+    expired = call("recover", taskId=task_id, context=context)
+    expected = ("cancelled", "cancelled") if terminal_reason == "cancel" else ("failed", "execution-timeout")
+    assert (expired["state"], expired["error"]["code"]) == expected
+    assert expired["result"] is None
+    assert call("recover", taskId=task_id, context=context) == expired
+    assert call("lookupRequest", requestId="request") == expired
+    assert invocations == ["bound context", "bound context"]
+
+
+def test_recovery_does_not_enable_legacy_start_or_accept_extra_fields(recovery_cli):
+    _, call, _, _, text, queued = recovery_cli
+    task_id = queued["taskId"]
+    assert_execution_error(call("recover", taskId=task_id, context={"text": text}), "not-recoverable")
+    assert_execution_error(call("recover", taskId=task_id, context={"text": text}, path="elsewhere"),
+                           "invalid-request")
+    assert_execution_error(call("startRecoverable", taskId=task_id, shell="unexpected"), "invalid-request")
+    assert_execution_error(call("lookupRequest", requestId="../other"), "invalid-request")
+    assert call("start", taskId=task_id)["result"]["state"] == "completed"
+    assert_execution_error(call("recover", taskId=task_id, context={"text": text}), "not-recoverable")
