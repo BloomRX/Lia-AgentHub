@@ -52,6 +52,11 @@ A CLI retorna 0 para um envelope `ok: true` e 1 para um envelope
 `ok: false`. Uma tarefa `failed` pode estar num envelope de sucesso:
 ela corresponde a uma consulta ou transição aceita pelo transporte.
 
+O consumidor pode usar `execution call --compact` para obter a mesma
+resposta em uma linha, com menos espaços. A forma padrão continua disponível.
+O modo compacto mantém todos os campos, os escapes JSON e os códigos de
+saída, inclusive quando o broker recusa a solicitação.
+
 | Ação | Campos além do envelope | Uso |
 | --- | --- | --- |
 | `discover` | Nenhum | Lista as operações despacháveis pelo contrato e seus requisitos. A presença não concede autorização. |
@@ -229,3 +234,12 @@ tarefas por modo. As contagens do validador foram iguais em todos os pares.
 
 O lote economizou requisições e reduziu o volume total de 8.408 para 7.237
 bytes. A saída do lote cresceu 124 bytes com os envelopes e a indentação.
+Use `--compare-compact` para medir também o lote com saída compacta. O
+benchmark compara novamente os resultados do validador antes de registrar
+os bytes. O modo se aplica às respostas de registro e consulta do ensaio.
+
+Em outra rodada no mesmo Windows, três execuções por modo preservaram as
+contagens do validador. O lote formatado e o compacto enviaram 1.897 bytes
+em duas chamadas. A saída caiu de 5.340 para 3.024 bytes (43,4%) ao usar
+`--compact`. As medianas observadas foram 697,37 ms e 794,62 ms. A ordem
+fixa do ensaio limita a comparação de latência entre os dois modos.

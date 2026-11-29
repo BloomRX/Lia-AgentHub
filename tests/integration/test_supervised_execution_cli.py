@@ -14,7 +14,7 @@ from lia_agenthub.adapters import supervised_execution as execution
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 
-def invoke(root, *args, payload=None):
+def invoke_process(root, *args, payload=None):
     completed = subprocess.run(
         [sys.executable, "-m", "lia_agenthub", "--home", str(root), "execution", *args],
         input=json.dumps(payload).encode("utf-8") if payload is not None else b"",
@@ -22,6 +22,11 @@ def invoke(root, *args, payload=None):
         capture_output=True, timeout=15, check=False,
     )
     assert not completed.stderr, completed.stderr
+    return completed
+
+
+def invoke(root, *args, payload=None):
+    completed = invoke_process(root, *args, payload=payload)
     response = json.loads(completed.stdout)
     assert response["schemaVersion"] == 1
     assert completed.returncode == (0 if response["ok"] else 1)
@@ -119,6 +124,56 @@ def assert_execution_error(response, code):
     assert set(response) == {"schemaVersion", "ok", "error"}
     assert response["ok"] is False
     assert response["error"]["code"] == code
+
+
+def test_compact_cli_preserves_status_batch_and_reduces_bytes(tmp_path):
+    admin = invoke(tmp_path, "init")["result"]
+    token = invoke(tmp_path, "provision", "lia-project", payload=admin)["result"]["token"]
+    envelope = {"schemaVersion": 1, "token": token}
+    requests = []
+    for index in range(3):
+        grant = invoke(tmp_path, "grant", "lia-project", "--ttl", "300", payload=admin)["result"]
+        requests.append({
+            "requestId": f"compact-{index}",
+            "grantId": grant["grantId"],
+            "capability": "skill.validate",
+            "context": {"text": "Private compact payload"},
+        })
+    submitted = invoke(tmp_path, "call", payload={**envelope, "action": "submitBatch", "requests": requests})
+    tasks = submitted["result"]["tasks"]
+    assert len(tasks) == 3
+    request = {**envelope, "action": "statusBatch", "taskIds": [task["taskId"] for task in tasks]}
+
+    pretty = invoke_process(tmp_path, "call", payload=request)
+    compact = invoke_process(tmp_path, "call", "--compact", payload=request)
+    assert pretty.returncode == compact.returncode == 0
+    assert json.loads(pretty.stdout) == json.loads(compact.stdout) == submitted
+    assert b"\n  " in pretty.stdout
+    assert len(compact.stdout.splitlines()) == 1
+    assert len(compact.stdout) < len(pretty.stdout)
+
+
+def test_compact_cli_preserves_redacted_error_with_ascii_stdio(tmp_path, monkeypatch):
+    monkeypatch.setenv("PYTHONIOENCODING", "ascii")
+    (tmp_path / "SupervisedExecution").touch()
+    token = "x" * 43
+    private_task_id = "private-task-not-for-output"
+    request = {
+        "schemaVersion": 1, "token": token, "action": "statusBatch", "taskIds": [private_task_id],
+    }
+
+    pretty = invoke_process(tmp_path, "call", payload=request)
+    compact = invoke_process(tmp_path, "call", "--compact", payload=request)
+    assert pretty.returncode == compact.returncode == 1
+    assert pretty.stdout.isascii() and compact.stdout.isascii()
+    response = json.loads(compact.stdout)
+    assert json.loads(pretty.stdout) == response
+    assert_execution_error(response, "unavailable")
+    assert "indisponível" in response["error"]["message"]
+    assert len(compact.stdout.splitlines()) == 1
+    assert len(compact.stdout) < len(pretty.stdout)
+    for private in (token, private_task_id, str(tmp_path)):
+        assert private not in response["error"]["message"]
 
 
 def test_batch_cli_preserves_order_authorization_and_replay(batch_cli):

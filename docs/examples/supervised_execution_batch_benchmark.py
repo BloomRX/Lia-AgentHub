@@ -37,7 +37,7 @@ def invoke(root, args, payload=None):
     return response["result"], (len(input_bytes), len(proc.stdout), duration)
 
 
-def measure(batch):
+def measure(batch, *, compact=False):
     with TemporaryDirectory(prefix="lia-hub-batch-") as directory:
         root = Path(directory)
         operator, _ = invoke(root, ["execution", "init"])
@@ -59,7 +59,10 @@ def measure(batch):
 
         def call(action, *, measured=True, **fields):
             request = {"schemaVersion": 1, "action": action, "token": consumer["token"], **fields}
-            result, sample = invoke(root, ["execution", "call"], request)
+            args = ["execution", "call"]
+            if compact and measured:
+                args.append("--compact")
+            result, sample = invoke(root, args, request)
             if measured:
                 samples.append(sample)
             return result
@@ -93,10 +96,12 @@ def measure(batch):
 def main():
     parser = ArgumentParser()
     parser.add_argument("--repetitions", type=int, choices=range(1, 11), default=3)
+    parser.add_argument("--compare-compact", action="store_true")
     args = parser.parse_args()
 
     individual = []
     batch = []
+    compact = []
     for i in range(args.repetitions):
         if i % 2 == 0:
             baseline, expected = measure(batch=False)
@@ -108,11 +113,16 @@ def main():
             raise RuntimeError("As contagens do validador diferem.")
         individual.append(baseline)
         batch.append(trial)
+        if args.compare_compact:
+            trial, found = measure(batch=True, compact=True)
+            if found != expected:
+                raise RuntimeError("As contagens do validador diferem no modo compacto.")
+            compact.append(trial)
 
     def summary(runs):
         return {"runs": runs, "medianWallMs": median(item["wallMs"] for item in runs)}
 
-    print(json.dumps({
+    report = {
         "scope": "submit + status; preparação e start individual fora da medição",
         "tasksPerRun": TASK_COUNT,
         "repetitions": args.repetitions,
@@ -121,7 +131,10 @@ def main():
         "validationCountsEquivalent": True,
         "llmTokensMeasured": False,
         "billingCostMeasured": False,
-    }, ensure_ascii=True, indent=2))
+    }
+    if compact:
+        report["batchCompact"] = summary(compact)
+    print(json.dumps(report, ensure_ascii=True, indent=2))
 
 
 if __name__ == "__main__":
