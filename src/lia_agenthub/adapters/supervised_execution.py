@@ -15,6 +15,7 @@ import uuid
 from ..domain.skills import summarize, validate_skill
 
 CAPABILITY = "skill.validate"
+LEDGER_FILENAME = "supervised-execution-v1.sqlite3"
 CONTEXT_MAX_BYTES = 65_536
 BATCH_MAX_ITEMS = 8
 MAX_TTL = 3_600
@@ -93,7 +94,7 @@ def _credential_hash(token) -> str:
 
 class Broker:
     def __init__(self, root: Path):
-        self.db = Path(root) / "supervised-execution-v1.sqlite3"
+        self.db = Path(root) / LEDGER_FILENAME
         self.db.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         with self._transaction() as connection:
             # Individual statements preserve the enclosing transaction.

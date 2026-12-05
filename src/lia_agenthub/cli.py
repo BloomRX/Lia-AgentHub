@@ -571,6 +571,7 @@ def _execution_parser(sub) -> None:
     actions = command.add_subparsers(dest="execution_cmd", required=True)
     call = actions.add_parser("call", help="lê uma chamada JSON pelo stdin")
     call.add_argument("--compact", action="store_true", help="emite JSON em uma linha")
+    actions.add_parser("watch", help="abre uma janela de leitura da tarefa").add_argument("task_id")
     actions.add_parser("init", help="operador: inicializa a autoridade local uma vez")
     actions.add_parser("provision", help="operador: registra um consumidor").add_argument("consumer")
     grant = actions.add_parser("grant", help="operador: emite autorização temporária")
@@ -588,6 +589,28 @@ def _unique_json_object(pairs):
     return result
 
 
+def _watch_execution(args, locations) -> int:
+    from .adapters.execution_observation import TaskObservation
+    from .adapters.supervised_execution import ExecutionError
+    from .interface.execution_watch import open_observation
+
+    if not args.home or sys.stdin is None or sys.stdin.isatty():
+        raise ExecutionError("invalid-request", "Informe --home e o token do consumidor pelo stdin.")
+    raw = sys.stdin.buffer.read(257)
+    if len(raw) > 256:
+        raise ExecutionError("invalid-request", "Solicitação excede o limite de leitura.")
+    try:
+        request = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_json_object)
+    except (ValueError, RecursionError) as exc:
+        raise ExecutionError("invalid-request", "JSON de solicitação inválido.") from exc
+    if not isinstance(request, dict) or set(request) != {"token"}:
+        raise ExecutionError("invalid-request", "Informe apenas token pelo stdin.")
+    observer = TaskObservation(locations.home / "SupervisedExecution", args.task_id, request["token"])
+    del raw, request
+    open_observation(observer, locations.resources)
+    return 0
+
+
 def cmd_execution(args) -> int:
     import sqlite3
 
@@ -597,6 +620,8 @@ def cmd_execution(args) -> int:
     compact = getattr(args, "compact", False)
     try:
         locations = resolve_locations(Path(args.home) if args.home else None)
+        if args.execution_cmd == "watch":
+            return _watch_execution(args, locations)
         broker = Broker(locations.home / "SupervisedExecution")
         if args.execution_cmd == "init":
             result = broker.initialize()

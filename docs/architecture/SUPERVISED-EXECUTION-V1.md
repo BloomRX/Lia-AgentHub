@@ -182,6 +182,28 @@ apresentar contagens, acompanhar eventos e permitir o cancelamento.
 A memória pessoal, a personalidade, a identidade e as decisões de
 permissão do Lia-Project permanecem sob autoridade do host.
 
+### Acompanhamento nativo no Windows
+
+O consumidor autorizado pode abrir uma janela para uma tarefa que já possui.
+Use `lia-agenthub --home ROOT execution watch TASK_ID` com um objeto JSON
+contendo somente `token` no stdin. Use a mesma raiz, o mesmo ID e o token
+de consumidor da operação. Passe a credencial pelo canal de entrada do
+processo de confiança, fora de argumentos de linha de comando e logs.
+`watch` exige WebView2 e encerra quando a janela fecha. O caminho atual
+foi preparado e testado no checkout com Python e pywebview.
+
+O leitor autentica a tarefa pelo hash da credencial e abre o SQLite
+existente em modo somente leitura. Mostra o último estado gravado,
+as contagens de validação e até 16 eventos daquela tarefa. A expiração
+e as mudanças de estado continuam responsabilidade do broker de execução.
+A janela verifica o escopo a cada snapshot e usa HTML local sem ponte
+de comandos ou rota HTTP. O conteúdo visual omite contexto, identificador
+do pedido, identidade do consumidor, credenciais e dados de concessão.
+IDs inexistentes e IDs de outro consumidor produzem o mesmo erro.
+
+O catálogo normal mantém seu servidor loopback de interface. O token
+desse servidor tem finalidade distinta e não autoriza acompanhamento.
+
 ### Exemplo local
 
 Use PowerShell 7 e uma raiz nova em pasta privada. Substitua `lia-agenthub` pelo executável
