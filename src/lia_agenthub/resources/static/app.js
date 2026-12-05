@@ -100,7 +100,8 @@ function card(item, kind) {
     el("span", { class: `chip ${RISK_CLASS[item.risk] || "info"}`, text: RISK_LABEL[item.risk] || item.risk }),
     el("span", { class: "chip", text: TRUST_LABEL[item.trust] || item.trust }),
     el("span", { class: "chip", text: TYPE_LABEL[item.type] || item.type }),
-    !item.licenseKnown && el("span", { class: "chip warn", text: "licença desconhecida" }),
+    el("span", { class: `chip ${item.licenseKnown ? "" : "warn"}`,
+      text: item.licenseKnown ? item.license || "Licença declarada" : "Licença desconhecida" }),
     item.containsScripts && el("span", { class: "chip warn", text: "contém scripts" }),
   );
   const conteudo = [
@@ -110,7 +111,7 @@ function card(item, kind) {
   ];
   if (kind !== "active") {
     return el("button", {
-      class: "card click", role: "listitem", onclick: () => openDetail(item.id, kind),
+      class: "card click", role: "listitem", onclick: () => openDetail(item.id),
       "aria-label": `Abrir detalhes de ${item.name}`,
     }, ...conteudo);
   }
@@ -122,7 +123,7 @@ function card(item, kind) {
   });
   marcar.dataset.id = item.id;
   return el("button", {
-    class: "card click", role: "listitem", onclick: () => openDetail(item.id, kind),
+    class: "card click", role: "listitem", onclick: () => openDetail(item.id),
     "aria-label": `Abrir detalhes de ${item.name}`,
   }, el("div", { class: "row" }, marcar), ...conteudo);
 }
@@ -234,6 +235,8 @@ function debounce(fn, ms) {
 }
 
 /* ---------------- quarentena ---------------- */
+$("#qimport").addEventListener("click", () => show("import"));
+
 async function loadQuarantine() {
   try {
     const { items } = await api("/api/quarantine");
@@ -252,11 +255,12 @@ async function loadQuarantine() {
 }
 
 /* ---------------- detalhe ---------------- */
-function integrityLabel(agora) {
-  if (!agora || !agora.treeHash) return el("span", { class: "muted", text: "não verificada" });
-  const combinam = agora.contentHash && agora.treeHash;
-  return el("span", { class: `chip ${combinam ? "ok" : "warn"}`,
-    text: combinam ? "hashes conferem com o registro" : "hash ausente no registro" });
+function integrityLabel(d) {
+  const now = d.integrityNow;
+  if (!d.treeHash || !now?.treeHash) return el("span", { class: "muted", text: "não verificada" });
+  const matches = now.treeHash === d.treeHash;
+  return el("span", { class: `chip ${matches ? "ok" : "warn"}`,
+    text: matches ? "Confere com o registro" : "Conteúdo diferente do registro" });
 }
 
 function kv(pairs) {
@@ -280,50 +284,64 @@ function issuesList(issues) {
   return ul;
 }
 
-async function openDetail(id, kind) {
+let detailRequest = 0;
+async function openDetail(id) {
+  const request = ++detailRequest;
   const drawer = $("#drawer");
   drawer.hidden = false;
   $("#dtitle").textContent = "Carregando…";
   $("#dbody").replaceChildren(el("p", { class: "muted", text: "Lendo metadados…" }));
   try {
     const d = await api(`/api/items/${encodeURIComponent(id)}`);
-    renderDetail(d, kind);
+    if (request === detailRequest && !drawer.hidden) renderDetail(d);
   } catch (e) {
+    if (request !== detailRequest || drawer.hidden) return;
     $("#dtitle").textContent = "Erro";
     $("#dbody").replaceChildren(
-      el("div", { class: "notice bad", text: e.message }),
-      e.hint ? el("p", { class: "muted small", text: e.hint }) : null);
+      el("div", { class: "notice bad", text: e.message }));
+    if (e.hint) $("#dbody").append(el("p", { class: "muted small", text: e.hint }));
   }
 }
-$("#dclose").addEventListener("click", () => { $("#drawer").hidden = true; });
+function closeDetail() {
+  detailRequest++;
+  $("#drawer").hidden = true;
+}
+$("#dclose").addEventListener("click", closeDetail);
 document.addEventListener("keydown", e => {
-  if (e.key === "Escape" && !$("#drawer").hidden) { $("#drawer").hidden = true; }
+  if (e.key === "Escape" && !$("#promote-dialog").open && !$("#drawer").hidden) closeDetail();
 });
 
-function renderDetail(d, kind) {
+function licenseLabel(license) {
+  return [license?.code, license?.content && `Conteúdo: ${license.content}`,
+    license?.weights && `Pesos: ${license.weights}`].filter(Boolean).join(" · ");
+}
+
+function renderDetail(d) {
   $("#dtitle").textContent = d.name;
   const body = $("#dbody");
   body.replaceChildren();
 
   const risk = d.risk || {};
+  const quarantined = d.lifecycle === "quarantined";
   body.append(el("div", { class: "chips" },
     el("span", { class: `chip ${RISK_CLASS[risk.level] || "info"}`, text: RISK_LABEL[risk.level] || risk.level }),
     el("span", { class: "chip", text: TRUST_LABEL[d.trust] || d.trust }),
     el("span", { class: "chip", text: TYPE_LABEL[d.type] || d.type }),
-    el("span", { class: "chip info", text: d.lifecycle })
+    el("span", { class: "chip info", text: quarantined ? "Em quarentena" : d.lifecycle === "active" ? "Na biblioteca" : d.lifecycle })
   ));
 
   if (risk.disclaimer) body.append(el("div", { class: "notice info small", text: risk.disclaimer }));
 
-  body.append(kv([
+  body.append(el("section", { class: "review-summary" }, el("h3", { text: "Procedência e licença" }), kv([
     ["Id", el("code", { text: d.id })],
     ["Versão", d.version],
     ["Domínio", d.domain],
     ["Autor declarado", d.author || el("span", { class: "muted", text: "não informado" })],
-    ["Licença", d.license?.code || el("span", { class: "chip warn", text: "desconhecida — ausência não é permissão" })],
+    ["Licença", licenseLabel(d.license) || el("span", { class: "chip warn", text: "Desconhecida" })],
     ["Redistribuível", d.license?.redistributable ? "sim (base registrada)" : "não verificado"],
-    ["Origem", d.source?.upstream || "—"],
-    ["Importado em", d.source?.imported_at || "—"],
+    ["Origem declarada", d.source?.upstream || d.source?.original_name || "Não informada"],
+    ["Commit de origem", d.source?.commit],
+    ["Importado em", d.source?.imported_at],
     // `detail()` devolve os hashes na RAIZ (treeHash/contentHash), não num
     // objeto `hashes`. Antes esta linha lia `d.hashes.treeHash`, que é sempre
     // undefined — a UI mostrava "…" em toda capacidade, sem erro nenhum.
@@ -335,8 +353,21 @@ function renderDetail(d, kind) {
       : el("span", { class: "muted", text: "não registrado" })],
     // Integridade conferida agora, contra o disco. É isto que detecta
     // alteração posterior à importação — o hash registrado sozinho não.
-    ["integridade agora", integrityLabel(d.integrityNow)],
-  ]));
+    ["Integridade agora", integrityLabel(d)],
+  ])));
+
+  const validateButton = el("button", { class: "ghost", text: "Validar estrutura",
+    onclick: () => validate(d.id, validateButton) });
+  const report = d.validation;
+  body.append(el("section", { class: "review-summary" }, el("h3", { text: "Validação estrutural" }),
+    report
+      ? el("div", {}, el("p", { class: "muted small", text: report.note }),
+        el("p", { class: "small", text: validationSummary(report.summary) }),
+        el("p", { class: "muted small", text: report.at }), issuesList(report.issues))
+      : el("p", { class: "muted small", text: "Ainda não validada. Você pode conferir a estrutura e as referências antes de promover." }),
+    el("div", { class: "actions" }, validateButton,
+      quarantined && el("button", { class: "primary", text: "Revisar promoção",
+        onclick: event => reviewPromotion(d, event.currentTarget) }))));
 
   if (risk.factors && risk.factors.length) {
     const ul = el("ul", { class: "issues" });
@@ -354,13 +385,6 @@ function renderDetail(d, kind) {
   body.append(el("div", { class: "section" },
     el("h3", { text: "Arquivos" }),
     el("ul", { class: "issues" }, (d.files || []).map(f => el("li", { text: f })))));
-
-  if (d.validation) {
-    body.append(el("div", { class: "section" },
-      el("h3", { text: "Última validação" }),
-      el("p", { class: "muted small", text: `em ${d.validation.at || "—"}` }),
-      issuesList(d.validation.issues)));
-  }
 
   if (d.duplicates && d.duplicates.length) {
     body.append(el("div", { class: "notice warn",
@@ -394,13 +418,10 @@ function renderDetail(d, kind) {
   }
 
   const actions = el("div", { class: "actions" });
-  if (kind === "quarantined") {
-    actions.append(
-      el("button", { class: "primary", text: "Promover à biblioteca", onclick: () => promote(d.id) }),
-      el("button", { class: "danger", text: "Descartar", onclick: () => discard(d.id) }));
+  if (quarantined) {
+    actions.append(el("button", { class: "danger", text: "Descartar", onclick: () => discard(d.id) }));
   } else {
     actions.append(
-      el("button", { class: "ghost", text: "Validar", onclick: () => validate(d.id) }),
       el("button", { class: "ghost", text: "Marcar como revisado", onclick: () => setTrust(d.id, "user-provided") }),
       el("button", { class: "ghost", text: "Licença…", onclick: () => setLicense(d.id) }),
       el("button", { class: "ghost", text: "Atualizar versão", onclick: () => doUpdate(d) }),
@@ -431,14 +452,36 @@ function renderDetail(d, kind) {
   body.append(el("div", { class: "section" }, el("h3", { text: "Ações" }), actions));
 }
 
-async function promote(id) {
+function reviewPromotion(d, button) {
+  const dialog = $("#promote-dialog");
+  $("#promote-review").replaceChildren(kv([
+    ["Capacidade", `${d.name} · ${d.version}`],
+    ["Procedência", d.source?.upstream || d.source?.original_name || "Não informada"],
+    ["Licença", licenseLabel(d.license) || "Desconhecida"],
+    ["Confiança", TRUST_LABEL[d.trust] || d.trust],
+    ["Risco", RISK_LABEL[d.risk?.level] || d.risk?.level],
+    ["Integridade", integrityLabel(d)],
+    ["Última validação", d.validation ? validationSummary(d.validation.summary) : "Ainda não validada"],
+  ]));
+  dialog.returnValue = "";
+  dialog.addEventListener("close", () => {
+    if (dialog.returnValue === "confirm") promote(d.id, button);
+  }, { once: true });
+  dialog.showModal();
+}
+
+async function promote(id, button) {
+  button.disabled = true;
   try {
     await api("/api/promote", { method: "POST", body: JSON.stringify({ id }) });
     toast("Promovido à biblioteca.");
-    $("#drawer").hidden = true;
-    show("quarantine");
+    if (button.isConnected && !$("#drawer").hidden) {
+      closeDetail();
+      show("library");
+    }
     loadQuarantine();
   } catch (e) { toast(`${e.message} ${e.hint || ""}`, true); }
+  finally { button.disabled = false; }
 }
 
 async function discard(id) {
@@ -447,18 +490,26 @@ async function discard(id) {
   try {
     await api("/api/discard", { method: "POST", body: JSON.stringify({ id }) });
     toast("Descartado.");
-    $("#drawer").hidden = true;
+    closeDetail();
     loadQuarantine();
   } catch (e) { toast(`${e.message} ${e.hint || ""}`, true); }
 }
 
-async function validate(id) {
+function validationSummary(summary) {
+  if (!summary) return "Sem resumo registrado.";
+  const errors = `${summary.error} ${summary.error === 1 ? "erro" : "erros"}`;
+  const warnings = `${summary.warning} ${summary.warning === 1 ? "aviso" : "avisos"}`;
+  return `${errors}, ${warnings}, ${summary.review} para revisão.`;
+}
+
+async function validate(id, button) {
+  button.disabled = true;
   try {
     const r = await api("/api/validate", { method: "POST", body: JSON.stringify({ id }) });
-    const s = r.summary;
-    toast(`Validação: ${s.error} erro(s), ${s.warning} aviso(s), ${s.review} para revisão.`);
-    openDetail(id, "active");
+    toast(`Validação estrutural. ${validationSummary(r.summary)}`);
+    if (button.isConnected && !$("#drawer").hidden) await openDetail(id);
   } catch (e) { toast(`${e.message} ${e.hint || ""}`, true); }
+  finally { button.disabled = false; }
 }
 
 async function setTrust(id, trust) {
@@ -466,7 +517,7 @@ async function setTrust(id, trust) {
   try {
     await api("/api/trust", { method: "POST", body: JSON.stringify({ id, trust }) });
     toast("Confiança registrada no histórico.");
-    openDetail(id, "active");
+    openDetail(id);
   } catch (e) { toast(`${e.message} ${e.hint || ""}`, true); }
 }
 
@@ -581,7 +632,7 @@ async function setLicense(id) {
       id, code: codigo.trim(), redistributable: redistribuivel, basis: base.trim(),
     }) });
     toast(redistribuivel ? "Licença e base registradas." : "Licença registrada; redistribuição não autorizada.");
-    openDetail(id, "active");
+    openDetail(id);
   } catch (e) { toast(`${e.message} ${e.hint || ""}`, true); }
 }
 
@@ -678,7 +729,7 @@ async function doUpdate(d) {
     const r = await api("/api/update", { method: "POST", body: JSON.stringify({ id: d.id, path: caminho }) });
     if (!r.ok) { toast(`${r.reason} ${r.hint || ""}`, true); return; }
     toast(`Atualizado para v${r.item.version}. A versão anterior continua guardada.`);
-    openDetail(r.id, "active");
+    openDetail(r.id);
     loadLibrary();
   } catch (e) { toast(`${e.message} ${e.hint || ""}`, true); }
 }
@@ -865,9 +916,12 @@ $("#igo").addEventListener("click", () => runImport(false));
 $("#idry").addEventListener("click", () => runImport(true));
 
 async function runImport(dryRun) {
+  const buttons = [$("#idry"), $("#igo")];
+  if (buttons.some(button => button.disabled)) return;
   const path = $("#ipath").value.trim();
   const out = $("#ireport");
   if (!path) { toast("Informe um caminho.", true); return; }
+  buttons.forEach(button => { button.disabled = true; });
   out.replaceChildren(el("p", { class: "muted", text: dryRun ? "Simulando…" : "Importando…" }));
   try {
     const r = await api("/api/import", { method: "POST", body: JSON.stringify({ path, dryRun }) });
@@ -876,6 +930,11 @@ async function runImport(dryRun) {
       out.append(
         el("div", { class: "notice bad" }, el("strong", { text: "Importação recusada. " }), r.blockedReason),
         r.hint ? el("p", { class: "muted small", text: r.hint }) : null);
+      return;
+    }
+    if (r.alreadyPresent) {
+      out.append(el("div", { class: "notice info", text: "Esta capacidade já está no acervo. Nenhuma cópia foi criada." }),
+        el("button", { class: "ghost", text: "Ver capacidade existente", onclick: () => openDetail(r.capabilityId) }));
       return;
     }
     out.append(el("div", { class: "notice ok",
@@ -910,11 +969,14 @@ async function runImport(dryRun) {
       out.append(el("div", { class: "notice info",
         text: "Está na quarentena. Revise e promova quando quiser — nada foi executado." }));
       out.append(el("div", { class: "actions" },
-        el("button", { class: "primary", text: "Ver na quarentena", onclick: () => show("quarantine") })));
+        el("button", { class: "primary", text: "Revisar capacidade importada", onclick: () => openDetail(r.capabilityId) }),
+        el("button", { class: "ghost", text: "Ver fila da quarentena", onclick: () => show("quarantine") })));
       loadQuarantine();
     }
   } catch (e) {
     out.replaceChildren(el("div", { class: "notice bad", text: `${e.message} ${e.hint || ""}` }));
+  } finally {
+    buttons.forEach(button => { button.disabled = false; });
   }
 }
 

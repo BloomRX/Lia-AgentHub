@@ -224,6 +224,45 @@ def test_detalhe_pela_api(server, skill_dir):
     assert d["risk"]["disclaimer"]
 
 
+def test_revisar_na_quarentena_antes_da_promocao(server, skill_dir):
+    base, token = server
+
+    def request(path, payload=None):
+        method = "POST" if payload is not None else "GET"
+        code, body = call(base, token, path, method=method, body=payload)
+        assert code == 200
+        return json.loads(body)
+
+    path = {"path": str(skill_dir)}
+    assert request("/api/import", {**path, "dryRun": True})["ok"]
+    assert request("/api/quarantine")["items"] == []
+
+    cid = request("/api/import", path)["capabilityId"]
+    detail_path = f"/api/items/{cid}"
+    detail = request(detail_path)
+    assert detail["lifecycle"] == "quarantined"
+    assert detail["source"]["upstream"]
+    assert detail["risk"]["level"]
+    assert detail["treeHash"] == detail["integrityNow"]["treeHash"]
+
+    report = request("/api/validate", {"id": cid})
+    reviewed = request(detail_path)
+    assert reviewed["validation"] == report
+    assert reviewed["lifecycle"] == "quarantined"
+    assert reviewed["license"] == detail["license"]
+    assert reviewed["trust"] == detail["trust"] == "unreviewed"
+    assert request("/api/items")["items"] == []
+    assert request("/api/import", path)["alreadyPresent"] is True
+
+    assert request("/api/promote", {"id": cid})["lifecycle"] == "active"
+    assert request("/api/quarantine")["items"] == []
+    assert [item["id"] for item in request("/api/items")["items"]] == [cid]
+    active = request(detail_path)
+    assert active["validation"] == report
+    assert active["license"] == reviewed["license"]
+    assert active["trust"] == reviewed["trust"]
+
+
 def test_erro_de_importacao_volta_legivel(server):
     base, token = server
     r = json.loads(call(base, token, "/api/import", method="POST",

@@ -36,7 +36,7 @@
   <!-- ============ BIBLIOTECA ============ -->
   <section id="view-library" class="view">
     <div class="row">
-      <h2>Biblioteca</h2>
+      <h2>Biblioteca de capacidades</h2>
       <div class="toolbar">
         <label class="sr" for="search">Buscar</label>
         <input id="search" type="search" placeholder="Buscar por nome, descrição ou tag…">
@@ -66,7 +66,7 @@
         <button id="clear-filters" class="ghost">Limpar</button>
       </div>
     </div>
-    <p id="libcount" class="muted"></p>
+    <p id="libcount" class="muted" aria-live="polite"></p>
     <div id="selbar" class="row" hidden>
       <span id="selinfo" class="muted"></span>
       <div class="toolbar">
@@ -80,9 +80,11 @@
 
   <!-- ============ QUARENTENA ============ -->
   <section id="view-quarantine" class="view" hidden>
-    <h2>Quarentena</h2>
-    <p class="muted">Recursos importados que ainda não entraram na biblioteca.
-      Nada aqui foi executado. Promover é uma decisão sua.</p>
+    <div class="row">
+      <h2 class="grow">Quarentena</h2>
+      <button id="qimport" class="ghost">Importar capacidade</button>
+    </div>
+    <p class="muted">Confira a procedência, a licença e os fatores de risco antes de decidir se a capacidade entra na biblioteca.</p>
     <div id="qlist" class="grid" role="list"></div>
   </section>
 
@@ -111,9 +113,10 @@
   </section>
 
   <section id="view-import" class="view" hidden>
-    <h2>Importar</h2>
-    <p class="muted">Caminho de um arquivo, pasta, <code>.zip</code> ou pacote
-      <code>.lia-capability</code>. O original nunca é movido nem alterado.</p>
+    <h2>Importar para a quarentena</h2>
+    <p class="muted">Informe o caminho de um arquivo, pasta, <code>.zip</code> ou pacote
+      <code>.lia-capability</code>. Simular mostra o resultado sem gravar. Importar cria
+      uma cópia para revisão e preserva o original.</p>
     <div class="row">
       <label class="sr" for="ipath">Caminho</label>
       <input id="ipath" type="text" class="grow" placeholder="C:\Users\voce\Downloads\minha-skill">
@@ -121,7 +124,7 @@
       <button id="igo" class="primary">Importar</button>
     </div>
     <p class="muted small">Dica: você também pode arrastar um arquivo ou pasta para esta janela.</p>
-    <div id="ireport"></div>
+    <div id="ireport" aria-live="polite"></div>
   </section>
 
   <!-- ============ ÍNDICE E PACOTES ============ -->
@@ -220,6 +223,18 @@
   </div>
   <div id="dbody"></div>
 </aside>
+
+<dialog id="promote-dialog" class="promotion" aria-labelledby="promote-title" aria-describedby="promote-description">
+  <form method="dialog">
+    <h2 id="promote-title">Promover à biblioteca?</h2>
+    <p id="promote-description">A promoção registra sua escolha local. Confiança e licença mantêm o estado atual.</p>
+    <div id="promote-review"></div>
+    <div class="actions">
+      <button class="ghost" value="cancel" autofocus>Cancelar</button>
+      <button class="primary" value="confirm">Confirmar promoção</button>
+    </div>
+  </form>
+</dialog>
 
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 

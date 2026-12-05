@@ -1,4 +1,5 @@
 :root {
+  color-scheme: dark;
   --bg: #0e1117; --panel: #161b24; --panel2: #1d2430; --line: #2a333f;
   --fg: #e6edf3; --muted: #93a1b1; --accent: #6ea8fe; --accent2: #4b8ef7;
   --ok: #3fb950; --warn: #d29922; --bad: #f85149; --info: #58a6ff; --review: #a371f7;
@@ -110,6 +111,16 @@ button.danger { background: transparent; border-color: var(--bad); color: #ff9d9
 }
 .drawer[hidden] { display: none; }
 .drawer-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: .8rem; }
+.promotion {
+  color: var(--fg); background: var(--panel); border: 1px solid var(--line);
+  border-radius: var(--radius); padding: 1.2rem; width: min(34rem, calc(100% - 2rem));
+}
+.promotion::backdrop { background: #000a; }
+.promotion .actions { justify-content: flex-end; }
+.review-summary {
+  background: var(--panel2); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: .75rem .9rem; margin: .7rem 0;
+}
 .kv { display: grid; grid-template-columns: 9.5rem 1fr; gap: .25rem .7rem; font-size: .85rem; margin: .7rem 0; }
 .kv dt { color: var(--muted); }
 .kv dd { margin: 0; word-break: break-word; }
