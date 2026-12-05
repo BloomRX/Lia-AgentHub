@@ -90,6 +90,15 @@ class TestReadmeBateComOBaseline:
         assert "FUNCTIONAL-COMPLETION-REPORT.md" in texto
 
 
+def test_link_de_retencao_aponta_para_a_politica_canonica():
+    readme = (RAIZ / "README.md").read_text(encoding="utf-8")
+    heading = "Git como fonte de verdade e retenção mínima"
+    anchor = heading.lower().replace(" ", "-")
+    assert f"[{heading}](AGENTS.md#{anchor})" in readme
+    instructions = (RAIZ / "AGENTS.md").read_text(encoding="utf-8")
+    assert instructions.splitlines().count(f"## {heading}") == 1
+
+
 class TestClassificacao:
     def test_todo_requisito_m1a_m8_aparece(self):
         texto = RELATORIO.read_text(encoding="utf-8")

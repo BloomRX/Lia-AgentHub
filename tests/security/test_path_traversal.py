@@ -168,6 +168,9 @@ def test_importacao_recusa_junction_real(tmp_path, hub, selecionar_junction):
     assert not relatorio.ok
     assert "reparse point" in relatorio.blocked_reason
     assert not list(hub.locations.quarantine.iterdir())
+    assert [path.name for path in outra.iterdir()] == ["amostra.md"]
+    assert (outra / "amostra.md").read_text(encoding="utf-8") == "amostra"
+    assert (origem / "local.md").read_text(encoding="utf-8") == "local"
 
 
 def test_destino_de_exportacao_fora_da_area_e_permitido_apenas_por_escolha(hub, imported, tmp_path):

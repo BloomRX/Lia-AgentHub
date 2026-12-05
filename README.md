@@ -125,6 +125,8 @@ Três que merecem destaque porque a pesquisa mostrou que são fáceis de perder:
 - [MVP e roadmap](docs/product/MVP-AND-ROADMAP.md)
 
 ### Operações
+
+- [Git como fonte de verdade e retenção mínima](AGENTS.md#git-como-fonte-de-verdade-e-retenção-mínima) — diretriz operacional comum para agentes da Lia e projetos consumidores da Bloom Studios.
 - [Relatório de conclusão funcional](docs/operations/FUNCTIONAL-COMPLETION-REPORT.md) — M1–M8 com classe, evidência e comandos
 - [Checklist de prontidão](docs/operations/PRODUCT-READINESS-CHECKLIST.md) — o que está pronto, para quê, e o que nunca deve ser verdade
 - [Validação Windows](docs/operations/WINDOWS-VALIDATION-REPORT.md) — execução real, com o que passou e o que ficou bloqueado
