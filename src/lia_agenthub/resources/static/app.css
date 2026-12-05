@@ -56,6 +56,8 @@ main { flex: 1; padding: 1.4rem; max-width: 1180px; width: 100%; margin: 0 auto;
 .view[hidden] { display: none; }
 .row { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; margin-bottom: .8rem; }
 .row h2 { margin: 0; }
+/* `display: flex` da classe anularia o atributo hidden. */
+.row[hidden] { display: none; }
 .grow, .toolbar { flex: 1 1 auto; }
 .toolbar { display: flex; gap: .5rem; flex-wrap: wrap; justify-content: flex-end; }
 .muted { color: var(--muted); }
@@ -81,7 +83,8 @@ button.danger { background: transparent; border-color: var(--bad); color: #ff9d9
   background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
   padding: .9rem; display: flex; flex-direction: column; gap: .5rem;
 }
-.card.click { cursor: pointer; text-align: left; }
+/* o cartão é um <button>: sem cor própria, o texto sai preto no fundo escuro. */
+.card.click { cursor: pointer; text-align: left; color: var(--fg); }
 .card.click:hover { border-color: var(--accent); }
 .card h3 { margin: 0; display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; }
 .card .meta { color: var(--muted); font-size: .8rem; }

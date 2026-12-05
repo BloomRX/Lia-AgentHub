@@ -144,6 +144,7 @@ async function loadLibrary() {
     $("#libcount").textContent = items.length === 0 ? "Nenhum item"
       : `${items.length} ${items.length === 1 ? "capacidade" : "capacidades"}`;
     if (items.length === 0) {
+      renderSelection(items);
       const hasFilter = f.q || f.type || f.trust || f.tag;
       box.append(hasFilter
         ? emptyState("Nada corresponde a esses filtros.",
@@ -176,10 +177,15 @@ function renderSelection(items) {
   const visiveis = new Set(currentItems.map(i => i.id));
   for (const id of Array.from(selected)) if (!visiveis.has(id)) selected.delete(id);
 
-  const bar = $("#selbar");
+  // A barra acompanha a lista (é onde fica "Selecionar todas"); as ações que
+  // dependem de uma seleção ficam desligadas até existir uma.
   const n = selected.size;
-  bar.hidden = n === 0;
-  $("#selinfo").textContent = n === 1 ? "1 selecionada" : `${n} selecionadas`;
+  $("#selbar").hidden = currentItems.length === 0;
+  $("#selinfo").textContent = n === 0 ? "Nenhuma selecionada"
+    : n === 1 ? "1 selecionada" : `${n} selecionadas`;
+  $("#selall").disabled = n === currentItems.length;
+  $("#selnone").disabled = n === 0;
+  $("#selexport").disabled = n === 0;
   document.querySelectorAll(".pick").forEach(cb => { cb.checked = selected.has(cb.dataset.id); });
 }
 
