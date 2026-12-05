@@ -5,7 +5,7 @@ Registro por projeto da [política](LOCAL-FIRST-CI-CD.md), revisão `5cc4064` (P
 | Projeto | Visibilidade | Estado | Implementação | Evidência e pendência | Próxima ação |
 | --- | --- | --- | --- | --- | --- |
 | Lia-Forge | privado | CANDIDATE | `cc12b70` (branch `claude/forge-drape-morph`) | Recibo em `memory-bank/padroes.md` do projeto | Ver recibo |
-| Lia-Project | público | CANDIDATE | `9550fb6` (PR #72) | `tools/test_agent_skills.py` 7/7 local; CI da PR | Revisar CI e integrar conforme o fluxo |
+| Lia-Project | público | VALIDATED | `9550fb6` (PR #72, integrada em `3b14d5b`) | 4/4 checks aprovados; sem medição de consumo antes e depois | Passar a ADOPTED após a política (PR #11) ser integrada e a referência apontar para a `main` |
 | Lia-Studio | público | CANDIDATE | `2e7376a` (PR #6) | YAML e diff locais; contrato 2/2 aprovado na PR | Autorização de merge do responsável |
 | Lia-AgentHub | público | CANDIDATE | esta branch | `tests.yml` cancela run anterior da mesma PR; gatilhos preservados | Revisão do Codex |
 | Stitch-Design-Hub | privado | CANDIDATE | `79a2b48` (PR #1) | Só documentação; nenhum workflow ativo | Revisão do responsável |
