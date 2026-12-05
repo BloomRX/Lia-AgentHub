@@ -6,7 +6,7 @@ Registro por projeto da [política](LOCAL-FIRST-CI-CD.md), revisão `5cc4064` (P
 | --- | --- | --- | --- | --- | --- |
 | Lia-Forge | privado | CANDIDATE | `cc12b70` (branch `claude/forge-drape-morph`) | Recibo em `memory-bank/padroes.md` do projeto | Ver recibo |
 | Lia-Project | público | CANDIDATE | `9550fb6` (PR #72) | `tools/test_agent_skills.py` 7/7 local; CI da PR | Revisar CI e integrar conforme o fluxo |
-| Lia-Studio | público | CANDIDATE | `2e7376a` (PR #6) | Só YAML e diff conferidos; contrato não disparado por esta PR além do filtro do próprio workflow | Autorização de merge do responsável |
+| Lia-Studio | público | CANDIDATE | `2e7376a` (PR #6) | YAML e diff locais; contrato 2/2 aprovado na PR | Autorização de merge do responsável |
 | Lia-AgentHub | público | CANDIDATE | esta branch | `tests.yml` cancela run anterior da mesma PR; gatilhos preservados | Revisão do Codex |
 | Stitch-Design-Hub | privado | PENDING | — | Nenhum workflow ativo observado | Referência na próxima missão |
 | Lia-Research | público | PENDING | — | Somente leitura; não dispara workflow de produto | Referência na próxima missão do projeto |
