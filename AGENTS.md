@@ -85,3 +85,13 @@ Todo relatório deve informar:
 7. recomendações priorizadas e próximos passos.
 
 O resultado de uma missão de pesquisa deve ser revisável por uma pessoa e suficiente para aprovar, ajustar ou rejeitar a ampliação de escopo proposta.
+
+## Git como fonte de verdade e retenção mínima
+
+Diretriz obrigatória para desenvolvimento, QA e operação dos projetos Lia.
+
+- **Recuperabilidade.** Preserve a referência remota e o SHA exato em vez do checkout integral quando o commit estiver publicado e recuperável. Antes de retirar uma cópia, confirme alcance a partir de branch ou tag publicada, disponibilidade dos objetos Git LFS necessários e ausência de trabalho local exclusivo. Inspecione rastreados, não rastreados e ignorados, inclusive dados, evidências e builds. Confirme que sessões, processos e consumidores ativos não usam o caminho. Um commit apenas local não confirma backup remoto.
+- **Evidência.** Guarde SHA, ambiente e versões, comando, resultado, métricas relevantes, logs e capturas essenciais e hashes dos artefatos. Preserve scripts, entradas e dados únicos necessários à reprodução. Reutilize evidência equivalente. Não arquive ambientes de desenvolvimento ou QA inteiros automaticamente. `node_modules`, venvs, caches, instalações descartáveis e intermediários só ficam com justificativa técnica registrada.
+- **Builds.** Preserve a build funcional atual, a candidata de release vigente e as versões identificadas para comparação ou upgrade. Após o gate, retire os intermediários regeneráveis sem uso e mantenha as referências de reprodução.
+- **Encerramento.** Publique os commits autorizados, consolide os resultados, retenha a evidência mínima, encerre processos temporários próprios e remova worktrees encerradas e recuperáveis pelo Git, sem forçar e com os reflogs preservados. Limpe os artefatos dispensáveis e registre o checkpoint com referências, itens retirados, evidência preservada, bloqueios e forma de recuperação. Nenhuma missão deve deixar uma cópia integral nova em `_archive` ou `_evidence`. Aplique também aos históricos e stores Lia. Resolva e valide os alvos exatos, não siga junctions e preserve dados exclusivos ou ainda não classificados.
+- **Orquestração.** Use a preparação, o orçamento e o handoff já existentes em Alethe v19 e `lia-agent-orchestration`. Confira o espaço físico livre antes de builds, instalações e testes volumosos. Dimensione tokens, contexto, CPU, RAM, GPU e operações de disco antes de gates e trabalhos paralelos. O agente principal coordena a manutenção no checkpoint final. Execute as limpezas comprovadamente seguras antes de fechar a missão, sem ampliar permissões ou instalar ferramentas para cumprir a diretriz.
