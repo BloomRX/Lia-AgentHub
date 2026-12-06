@@ -215,6 +215,10 @@ gravar recibo ou atualizar o índice.
 
 ## Exemplos
 
+O [inventário de engines e ferramentas](evidence/native-engine-capabilities.inventory.json)
+contém referências de fornecedores. Use o [procedimento de descoberta e revisão](NATIVE-ENGINE-CAPABILITIES.md)
+para recebê-las no catálogo e encaminhá-las aos hosts.
+
 Arquivos sintéticos em [`docs/examples/intake/`](../examples/intake/):
 
 | Arquivo | Demonstra |

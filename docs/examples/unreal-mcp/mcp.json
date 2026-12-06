@@ -1,0 +1,25 @@
+{
+  "endpoint": "http://127.0.0.1:8000/mcp",
+  "transport": "http",
+  "authentication": "none",
+  "headers": [],
+  "provider": "Epic Games",
+  "category": "Game engine editor",
+  "docs": [
+    "https://dev.epicgames.com/documentation/unreal-engine/unreal-mcp-in-unreal-editor"
+  ],
+  "tools": [
+    {
+      "name": "list_toolsets",
+      "purpose": "discovery"
+    },
+    {
+      "name": "describe_toolsets",
+      "purpose": "discovery"
+    },
+    {
+      "name": "describe_tools",
+      "purpose": "discovery"
+    }
+  ]
+}

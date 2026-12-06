@@ -92,6 +92,15 @@ def test_intake_nao_abre_socket(intake, doc, tmp_path, sem_execucao):
     assert sem_execucao == [], "URL no inventário é texto, não pedido de conexão"
 
 
+def test_recebimento_do_inventario_de_engines_mantem_fronteira(intake, sem_execucao):
+    evidencias = EXEMPLO.parents[1] / "operations" / "evidence"
+    caminho = evidencias / "native-engine-capabilities.inventory.json"
+    assert intake.previsualizar(caminho).ok
+    recibo = intake.receber(caminho)
+    assert recibo.ok and recibo.efetivado
+    assert sem_execucao == []
+
+
 def test_hub_nao_executa_ao_servir_as_rotas(tmp_path, doc, sem_execucao):
     locs = resolve_locations(tmp_path / "hub")
     hub = AgentHub(locs)

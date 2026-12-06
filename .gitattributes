@@ -1,0 +1,3 @@
+# Intake identifies a feed revision by the exact file bytes.
+/docs/operations/evidence/native-engine-capabilities.inventory.json text eol=lf
+/docs/examples/unreal-mcp/mcp.json text eol=lf

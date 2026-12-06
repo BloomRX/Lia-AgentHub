@@ -1,0 +1,1438 @@
+{
+  "inventoryVersion": 1,
+  "inventoryId": "lia-native-engine-capabilities",
+  "revision": "native-engine-ref-2026-12-06.1",
+  "generatedAt": "2026-12-06T00:00:00-03:00",
+  "complete": false,
+  "issuer": {
+    "project": "lia-agent-hub",
+    "repository": "https://github.com/BloomRX/Lia-AgentHub",
+    "maintainer": "Lia Agent Hub"
+  },
+  "records": [
+    {
+      "id": "urn:lia:cap:4d7e6e27-0f62-4bfa-b1e6-2feb6a2ca848",
+      "revisionId": "native-engine-ref-2026-12-06.1",
+      "kind": "mcp-server",
+      "name": "Unreal MCP",
+      "version": null,
+      "description": "Servidor Streamable HTTP integrado ao editor. O conjunto de ferramentas depende da instância e dos plugins.",
+      "origins": [
+        {
+          "project": "external",
+          "maintainer": "Epic Games",
+          "evidenceIds": [
+            "epic",
+            "ue58"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "scheme": "lia-native-capability-key",
+          "value": "ue-mcp",
+          "authority": "lia-agent-hub"
+        }
+      ],
+      "license": {
+        "declared": null,
+        "redistribution": {
+          "status": "pending",
+          "authorizationIds": []
+        }
+      },
+      "integrity": [
+        {
+          "algorithm": "sha256",
+          "scope": "lia-example-descriptor-utf8-lf",
+          "digest": "4244e6acaa4eae8a51efbfba614c309f4ccd9f7d04213763906976fd7a735e43"
+        }
+      ],
+      "compatibility": [
+        {
+          "host": "codex",
+          "result": "declared",
+          "evidenceIds": [
+            "epic"
+          ]
+        },
+        {
+          "host": "claude-code",
+          "result": "declared",
+          "evidenceIds": [
+            "epic"
+          ]
+        }
+      ],
+      "details": {
+        "priority": "P0",
+        "originClass": "official",
+        "delivery": "vendor-plugin",
+        "maturity": "experimental",
+        "consumers": [
+          "lia-studio",
+          "lia-forge",
+          "lia-project"
+        ],
+        "installation": "unknown",
+        "configuration": "unknown",
+        "connectivityVerified": false,
+        "sourceClass": "static-descriptor-reference",
+        "declaredTransport": "http",
+        "transportProfile": "streamable-http",
+        "exampleEndpoint": "http://127.0.0.1:8000/mcp",
+        "authenticationMode": "none",
+        "enginePluginId": "ModelContextProtocol",
+        "versionScope": "UE 5.8 documentado; 5.9.0 CL 60738873 observado em evidência restrita de consumidor",
+        "networkScope": "loopback; toolsets podem depender de serviços externos",
+        "effectScope": "descoberta e leitura, além de escrita/execução conforme ferramenta; nenhum acesso concedido pelo registro",
+        "toolDiscovery": [
+          "list_toolsets",
+          "describe_toolsets",
+          "describe_tools"
+        ],
+        "requiresRunningInstance": true,
+        "reviewPolicy": "loopback-only; revisão por ferramenta qualificada; nenhuma exposição remota",
+        "evidenceScope": "Documentação oficial e observação restrita de consumidor. Studio ainda sem homologação MCP."
+      },
+      "environment": {
+        "runtime": "Unreal Editor em execução com Unreal MCP habilitado",
+        "observedOs": [
+          "Windows"
+        ],
+        "accountRequirement": "O transporte MCP local não pede conta. Clientes, modelos e toolsets externos têm requisitos próprios."
+      }
+    },
+    {
+      "id": "urn:lia:cap:11b37d77-f1eb-40d0-b4c7-b4cc4fe53e06",
+      "revisionId": "native-engine-ref-2026-12-06.1",
+      "kind": "plugin",
+      "name": "Unreal Assistant",
+      "version": null,
+      "description": "Painel do editor que pode hospedar agentes externos conforme o cliente, a conta e a configuração.",
+      "origins": [
+        {
+          "project": "external",
+          "maintainer": "Epic Games",
+          "evidenceIds": [
+            "epic",
+            "fab"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "scheme": "lia-native-capability-key",
+          "value": "ue-assistant",
+          "authority": "lia-agent-hub"
+        }
+      ],
+      "license": {
+        "declared": null,
+        "redistribution": {
+          "status": "pending",
+          "authorizationIds": []
+        }
+      },
+      "integrity": [],
+      "compatibility": [],
+      "details": {
+        "priority": "P0",
+        "originClass": "official",
+        "delivery": "vendor-plugin",
+        "maturity": "experimental",
+        "consumers": [
+          "lia-studio"
+        ],
+        "installation": "unknown",
+        "configuration": "unknown",
+        "connectivityVerified": false
+      }
+    },
+    {
+      "id": "urn:lia:cap:f47538de-ffed-4650-b3a3-7468fb8f9d02",
+      "revisionId": "native-engine-ref-2026-12-06.1",
+      "kind": "resource",
+      "name": "Fab Toolset para Unreal",
+      "version": null,
+      "description": "Toolset de busca Fab anunciado para UE 5.9. A presença e os efeitos são dependentes da revisão e da conta.",
+      "origins": [
+        {
+          "project": "external",
+          "maintainer": "Epic Games",
+          "evidenceIds": [
+            "fab"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "scheme": "lia-native-capability-key",
+          "value": "ue-fab",
+          "authority": "lia-agent-hub"
+        }
+      ],
+      "license": {
+        "declared": null,
+        "redistribution": {
+          "status": "pending",
+          "authorizationIds": []
+        }
+      },
+      "integrity": [],
+      "compatibility": [],
+      "details": {
+        "priority": "P0",
+        "originClass": "official",
+        "delivery": "native-toolset",
+        "maturity": "experimental",
+        "consumers": [
+          "lia-studio",
+          "lia-forge"
+        ],
+        "installation": "unknown",
+        "configuration": "unknown",
+        "connectivityVerified": false,
+        "accountAndBilling": "Ações de conta, aquisição e transferência de conteúdo exigem revisão no host, sem custo adicional autorizado."
+      },
+      "dependencies": [
+        {
+          "targetId": "urn:lia:cap:4d7e6e27-0f62-4bfa-b1e6-2feb6a2ca848",
+          "required": true,
+          "phase": "mcp-access"
+        }
+      ],
+      "environment": {
+        "runtime": "Unreal Editor com toolset disponível",
+        "accountRequirement": "Conferir conta, serviço Fab e termos de cada operação no host",
+        "additionalCost": "Busca e aquisição têm condições distintas. Compra não autorizada para o piloto."
+      }
+    },
+    {
+      "id": "urn:lia:cap:0a90e19c-5e20-4a29-b2d2-5bc75ca8c3dc",
+      "revisionId": "native-engine-ref-2026-12-06.1",
+      "kind": "resource",
+      "name": "Unreal Agent Skills Registry",
+      "version": null,
+      "description": "Registra instruções em Markdown ou tipos nativos e permite leitura por demanda. Referência ao mecanismo, sem importar Skills.",
+      "origins": [
+        {
+          "project": "external",
+          "maintainer": "Epic Games",
+          "evidenceIds": [
+            "epic"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "scheme": "lia-native-capability-key",
+          "value": "ue-agent-skills",
+          "authority": "lia-agent-hub"
+        }
+      ],
+      "license": {
+        "declared": null,
+        "redistribution": {
+          "status": "pending",
+          "authorizationIds": []
+        }
+      },
+      "integrity": [],
+      "compatibility": [],
+      "details": {
+        "priority": "P0",
+        "originClass": "official",
+        "delivery": "native-api",
+        "maturity": "experimental",
+        "consumers": [
+          "lia-studio"
+        ],
+        "installation": "unknown",
+        "configuration": "unknown",
+        "connectivityVerified": false
+      }
+    },
+    {
+      "id": "urn:lia:cap:f84172be-a2df-488c-90b6-45b8f6959416",
+      "revisionId": "native-engine-ref-2026-12-06.1",
+      "kind": "plugin",
+      "name": "Python Editor Script Plugin",
+      "version": null,
+      "description": "API de automação e inspeção do editor por Python. Scripts podem alterar arquivos e assets.",
+      "origins": [
+        {
+          "project": "external",
+          "maintainer": "Epic Games",
+          "evidenceIds": [
+            "autom"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "scheme": "lia-native-capability-key",
+          "value": "ue-python",
+          "authority": "lia-agent-hub"
+        }
+      ],
+      "license": {
+        "declared": null,
+        "redistribution": {
+          "status": "pending",
+          "authorizationIds": []
+        }
+      },
+      "integrity": [],
+      "compatibility": [],
+      "details": {
+        "priority": "P0",
+        "originClass": "official",
+        "delivery": "vendor-plugin",
+        "maturity": "documented",
+        "consumers": [
+          "lia-studio",
+          "lia-forge"
+        ],
+        "installation": "unknown",
+        "configuration": "unknown",
+        "connectivityVerified": false
+      }
+    },
+    {
+      "id": "urn:lia:cap:3b286450-dd09-435f-8448-ab384d0024fd",
+      "revisionId": "native-engine-ref-2026-12-06.1",
+      "kind": "resource",
+      "name": "Unreal Editor Utilities",
+      "version": null,
+      "description": "Infraestrutura de utilitários de editor, incluindo ações e widgets em Blueprint.",
+      "origins": [
+        {
+          "project": "external",
+          "maintainer": "Epic Games",
+          "evidenceIds": [
+            "autom",
+            "utility"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "scheme": "lia-native-capability-key",
+          "value": "ue-utility",
+          "authority": "lia-agent-hub"
+        }
+      ],
+      "license": {
+        "declared": null,
+        "redistribution": {
+          "status": "pending",
+          "authorizationIds": []
+        }
+      },
+      "integrity": [],
+      "compatibility": [],
+      "details": {
+        "priority": "P0",
+        "originClass": "official",
+        "delivery": "native-api",
+        "maturity": "documented",
+        "consumers": [
+          "lia-studio",
+          "lia-forge"
+        ],
+        "installation": "unknown",
+        "configuration": "unknown",
+        "connectivityVerified": false
+      }
+    },
+    {
+      "id": "urn:lia:cap:176aa442-8297-4251-aa33-8e854b70ca61",
+      "revisionId": "native-engine-ref-2026-12-06.1",
+      "kind": "cli",
+      "name": "Unreal Build Tool",
+      "version": null,
+      "description": "Compila targets C++ com configuração e toolchain da revisão do projeto.",
+      "origins": [
+        {
+          "project": "external",
+          "maintainer": "Epic Games",
+          "evidenceIds": [
+            "ubt",
+            "studio"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "scheme": "lia-native-capability-key",
+          "value": "ue-ubt",
+          "authority": "lia-agent-hub"
+        }
+      ],
+      "license": {
+        "declared": null,
+        "redistribution": {
+          "status": "pending",
+          "authorizationIds": []
+        }
+      },
+      "integrity": [],
+      "compatibility": [],
+      "details": {
+        "priority": "P0",
+        "originClass": "official",
+        "delivery": "native-cli",
+        "maturity": "documented",
+        "consumers": [
+          "lia-studio"
+        ],
+        "installation": "unknown",
+        "configuration": "unknown",
+        "connectivityVerified": false
+      }
+    },
+    {
+      "id": "urn:lia:cap:d690428b-51a0-477c-838c-afdf8392d47a",
+      "revisionId": "native-engine-ref-2026-12-06.1",
+      "kind": "cli",
+      "name": "Unreal Automation Tool",
+      "version": null,
+      "description": "Orquestra build, cook, empacotamento e tarefas de automação sob controle do host.",
+      "origins": [
+        {
+          "project": "external",
+          "maintainer": "Epic Games",
+          "evidenceIds": [
+            "uat"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "scheme": "lia-native-capability-key",
+          "value": "ue-uat",
+          "authority": "lia-agent-hub"
+        }
+      ],
+      "license": {
+        "declared": null,
+        "redistribution": {
+          "status": "pending",
+          "authorizationIds": []
+        }
+      },
+      "integrity": [],
+      "compatibility": [],
+      "details": {
+        "priority": "P0",
+        "originClass": "official",
+        "delivery": "native-cli",
+        "maturity": "documented",
+        "consumers": [
+          "lia-studio"
+        ],
+        "installation": "unknown",
+        "configuration": "unknown",
+        "connectivityVerified": false
+      }
+    },
+    {
+      "id": "urn:lia:cap:a4415476-2213-4552-82f0-06c352f47c6c",
+      "revisionId": "native-engine-ref-2026-12-06.1",
+      "kind": "resource",
+      "name": "Unreal Automation Framework",
+      "version": null,
+      "description": "Executa suites do editor e gera resultados de teste.",
+      "origins": [
+        {
+          "project": "external",
+          "maintainer": "Epic Games",
+          "evidenceIds": [
+            "framework",
+            "studio"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "scheme": "lia-native-capability-key",
+          "value": "ue-tests",
+          "authority": "lia-agent-hub"
+        }
+      ],
+      "license": {
+        "declared": null,
+        "redistribution": {
+          "status": "pending",
+          "authorizationIds": []
+        }
+      },
+      "integrity": [],
+      "compatibility": [],
+      "details": {
+        "priority": "P0",
+        "originClass": "official",
+        "delivery": "native-api",
+        "maturity": "documented",
+        "consumers": [
+          "lia-studio"
+        ],
+        "installation": "unknown",
+        "configuration": "unknown",
+        "connectivityVerified": false
+      }
+    },
+    {
+      "id": "urn:lia:cap:ee5169c5-5507-4a22-9c45-a28188e878b8",
+      "revisionId": "native-engine-ref-2026-12-06.1",
+      "kind": "cli",
+      "name": "Godot Editor CLI",
+      "version": null,
+      "description": "Importação, exportação e execução headless conforme versão, build e templates do editor.",
+      "origins": [
+        {
+          "project": "external",
+          "maintainer": "Godot Engine",
+          "evidenceIds": [
+            "godot",
+            "godotLicense"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "scheme": "lia-native-capability-key",
+          "value": "godot-cli",
+          "authority": "lia-agent-hub"
+        }
+      ],
+      "license": {
+        "declared": "MIT",
+        "redistribution": {
+          "status": "pending",
+          "authorizationIds": []
+        }
+      },
+      "integrity": [],
+      "compatibility": [],
+      "details": {
+        "priority": "P1",
+        "originClass": "official",
+        "delivery": "native-cli",
+        "maturity": "stable-docs",
+        "consumers": [
+          "lia-studio"
+        ],
+        "installation": "unknown",
+        "configuration": "unknown",
+        "connectivityVerified": false
+      }
+    },
+    {
+      "id": "urn:lia:cap:16076bbd-a4cc-4781-93ee-950ddb6d4894",
+      "revisionId": "native-engine-ref-2026-12-06.1",
+      "kind": "resource",
+      "name": "Godot EditorPlugin API",
+      "version": null,
+      "description": "Pontos de extensão do editor em GDScript/C#. Plugins e scripts executam apenas sob decisão do host.",
+      "origins": [
+        {
+          "project": "external",
+          "maintainer": "Godot Engine",
+          "evidenceIds": [
+            "godotPlugin",
+            "godotLicense"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "scheme": "lia-native-capability-key",
+          "value": "godot-plugin",
+          "authority": "lia-agent-hub"
+        }
+      ],
+      "license": {
+        "declared": "MIT",
+        "redistribution": {
+          "status": "pending",
+          "authorizationIds": []
+        }
+      },
+      "integrity": [],
+      "compatibility": [],
+      "details": {
+        "priority": "P1",
+        "originClass": "official",
+        "delivery": "native-api",
+        "maturity": "stable-docs",
+        "consumers": [
+          "lia-studio",
+          "lia-forge"
+        ],
+        "installation": "unknown",
+        "configuration": "unknown",
+        "connectivityVerified": false
+      }
+    },
+    {
+      "id": "urn:lia:cap:294b8614-04f1-4246-8163-9709b8ba0189",
+      "revisionId": "native-engine-ref-2026-12-06.1",
+      "kind": "mcp-server",
+      "name": "Unity AI Assistant in-Editor MCP",
+      "version": null,
+      "description": "MCP do pacote com.unity.ai.assistant, descontinuado em favor do MCP da Unity CLI.",
+      "origins": [
+        {
+          "project": "external",
+          "maintainer": "Unity Technologies",
+          "evidenceIds": [
+            "unity"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "scheme": "lia-native-capability-key",
+          "value": "unity-old-mcp",
+          "authority": "lia-agent-hub"
+        }
+      ],
+      "license": {
+        "declared": null,
+        "redistribution": {
+          "status": "pending",
+          "authorizationIds": []
+        }
+      },
+      "integrity": [],
+      "compatibility": [],
+      "details": {
+        "priority": "P1",
+        "originClass": "official",
+        "delivery": "vendor-plugin",
+        "maturity": "deprecated",
+        "consumers": [
+          "lia-studio"
+        ],
+        "installation": "unknown",
+        "configuration": "unknown",
+        "connectivityVerified": false,
+        "replacementId": "urn:lia:cap:22ed1151-df92-4468-bd54-15afc4646771"
+      }
+    },
+    {
+      "id": "urn:lia:cap:7423c429-e405-49bf-bddd-dbabd4795580",
+      "revisionId": "native-engine-ref-2026-12-06.1",
+      "kind": "cli",
+      "name": "Unity CLI e Pipeline",
+      "version": null,
+      "description": "CLI de automação. Unity Pipeline viabiliza operações que dependem de um editor em execução.",
+      "origins": [
+        {
+          "project": "external",
+          "maintainer": "Unity Technologies",
+          "evidenceIds": [
+            "unity",
+            "unityBatch",
+            "unity-cli-doc"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "scheme": "lia-native-capability-key",
+          "value": "unity-cli",
+          "authority": "lia-agent-hub"
+        }
+      ],
+      "license": {
+        "declared": null,
+        "redistribution": {
+          "status": "pending",
+          "authorizationIds": []
+        }
+      },
+      "integrity": [],
+      "compatibility": [],
+      "details": {
+        "priority": "P1",
+        "originClass": "official",
+        "delivery": "vendor-cli",
+        "maturity": "documented",
+        "consumers": [
+          "lia-studio",
+          "lia-forge"
+        ],
+        "installation": "unknown",
+        "configuration": "unknown",
+        "connectivityVerified": false,
+        "versionScope": "Unity 6.0 LTS ou superior para operações no editor via Pipeline"
+      },
+      "environment": {
+        "os": [
+          "Windows 10 21H1+",
+          "Linux com glibc 2.31+ em distribuições listadas pela Unity",
+          "macOS 14+"
+        ],
+        "accountRequirement": "CLI local sem assinatura Unity AI. Licença do Editor e serviços da conta têm requisitos próprios."
+      }
+    },
+    {
+      "id": "urn:lia:cap:22ed1151-df92-4468-bd54-15afc4646771",
+      "revisionId": "native-engine-ref-2026-12-06.1",
+      "kind": "mcp-server",
+      "name": "Unity CLI MCP",
+      "version": null,
+      "description": "Servidor mantido pela Unity no CLI, distinto do MCP descontinuado do Assistant.",
+      "origins": [
+        {
+          "project": "external",
+          "maintainer": "Unity Technologies",
+          "evidenceIds": [
+            "unity"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "scheme": "lia-native-capability-key",
+          "value": "unity-cli-mcp",
+          "authority": "lia-agent-hub"
+        }
+      ],
+      "license": {
+        "declared": null,
+        "redistribution": {
+          "status": "pending",
+          "authorizationIds": []
+        }
+      },
+      "integrity": [],
+      "compatibility": [],
+      "details": {
+        "priority": "P1",
+        "originClass": "official",
+        "delivery": "vendor-cli",
+        "maturity": "documented",
+        "consumers": [
+          "lia-studio",
+          "lia-forge"
+        ],
+        "installation": "unknown",
+        "configuration": "unknown",
+        "connectivityVerified": false,
+        "versionScope": "Unity 6.0 LTS ou superior para operações no editor via Pipeline",
+        "requiresRunningInstance": true
+      },
+      "dependencies": [
+        {
+          "targetId": "urn:lia:cap:7423c429-e405-49bf-bddd-dbabd4795580",
+          "required": true,
+          "phase": "runtime"
+        },
+        {
+          "reference": "com.unity.pipeline",
+          "required": true,
+          "phase": "editor-automation"
+        }
+      ]
+    },
+    {
+      "id": "urn:lia:cap:ece6efe9-72ba-4b65-b86d-5b6ca47ac80e",
+      "revisionId": "native-engine-ref-2026-12-06.1",
+      "kind": "agent-skill",
+      "name": "Unity CLI Agent Skill",
+      "version": "1.3.0",
+      "description": "Skill oficial publicada com instruções para operação do Editor e CLI da Unity. Referência fixa ao upstream.",
+      "origins": [
+        {
+          "project": "external",
+          "repository": "https://github.com/Unity-Technologies/skills",
+          "path": "skills/unity-cli/SKILL.md",
+          "branch": "main",
+          "commit": "32c972ac38dca9d1324eb6dd7f906aa9c4c7f827",
+          "maintainer": "Unity Technologies",
+          "evidenceIds": [
+            "unity-skill",
+            "unity-skill-license",
+            "unity-cli-doc"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "scheme": "lia-native-capability-key",
+          "value": "unity-cli-skill",
+          "authority": "lia-agent-hub"
+        }
+      ],
+      "license": {
+        "declared": "Unity Companion License",
+        "redistribution": {
+          "status": "pending",
+          "authorizationIds": []
+        }
+      },
+      "integrity": [],
+      "compatibility": [],
+      "details": {
+        "priority": "P1",
+        "originClass": "official",
+        "delivery": "official-skill",
+        "maturity": "documented",
+        "consumers": [
+          "lia-studio"
+        ],
+        "installation": "unknown",
+        "configuration": "unknown",
+        "connectivityVerified": false,
+        "entryPoint": "skills/unity-cli/SKILL.md",
+        "declaredAllowedTools": [
+          "Bash"
+        ],
+        "effectScope": "Pode orientar escrita, build, instalação e operações de conta. Informativo para revisão do host."
+      },
+      "dependencies": [
+        {
+          "targetId": "urn:lia:cap:7423c429-e405-49bf-bddd-dbabd4795580",
+          "required": true,
+          "phase": "host-use"
+        }
+      ]
+    },
+    {
+      "id": "urn:lia:cap:56f15245-bec4-43af-bb2b-e2b94ee5533d",
+      "revisionId": "native-engine-ref-2026-12-06.1",
+      "kind": "plugin",
+      "name": "Unity Agent Plugin",
+      "version": null,
+      "description": "Plugin oficial de distribuição de Skills da Unity para clientes compatíveis.",
+      "origins": [
+        {
+          "project": "external",
+          "repository": "https://github.com/Unity-Technologies/unity-agent-plugin",
+          "path": "README.md",
+          "branch": "main",
+          "commit": "fa46de8591a2e9be4be75de54fb1fe7ca0e8f802",
+          "maintainer": "Unity Technologies",
+          "evidenceIds": [
+            "unity-cli-doc",
+            "unity-agent-plugin-license"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "scheme": "lia-native-capability-key",
+          "value": "unity-agent-plugin",
+          "authority": "lia-agent-hub"
+        }
+      ],
+      "license": {
+        "declared": "Unity Companion License",
+        "redistribution": {
+          "status": "pending",
+          "authorizationIds": []
+        }
+      },
+      "integrity": [],
+      "compatibility": [
+        {
+          "host": "codex",
+          "result": "declared",
+          "evidenceIds": [
+            "unity-cli-doc"
+          ]
+        },
+        {
+          "host": "claude-code",
+          "result": "declared",
+          "evidenceIds": [
+            "unity-cli-doc"
+          ]
+        }
+      ],
+      "details": {
+        "priority": "P1",
+        "originClass": "official",
+        "delivery": "vendor-plugin",
+        "maturity": "documented",
+        "consumers": [
+          "lia-studio"
+        ],
+        "installation": "unknown",
+        "configuration": "unknown",
+        "connectivityVerified": false,
+        "effectScope": "Instalação ou sincronização escreve configuração no host e exige aprovação."
+      },
+      "offers": [
+        {
+          "targetId": "urn:lia:cap:ece6efe9-72ba-4b65-b86d-5b6ca47ac80e"
+        }
+      ]
+    },
+    {
+      "id": "urn:lia:cap:0a83844c-f614-4776-b9f6-99957abc4f7e",
+      "revisionId": "native-engine-ref-2026-12-06.1",
+      "kind": "mcp-server",
+      "name": "Blender Lab MCP",
+      "version": "1.0.2",
+      "description": "Servidor externo do Blender Lab que comunica com um add-on da instância em execução.",
+      "origins": [
+        {
+          "project": "external",
+          "repository": "https://projects.blender.org/lab/blender_mcp",
+          "path": "mcp/manifest.json",
+          "branch": "main",
+          "commit": "5181fa06d5c601e910eb680a0012d20d1203b8d5",
+          "maintainer": "Blender Lab",
+          "evidenceIds": [
+            "blender-lab",
+            "blender-mcp-manifest"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "scheme": "lia-native-capability-key",
+          "value": "blender-lab-mcp",
+          "authority": "lia-agent-hub"
+        }
+      ],
+      "license": {
+        "declared": "GPL-3.0-or-later",
+        "redistribution": {
+          "status": "pending",
+          "authorizationIds": []
+        }
+      },
+      "integrity": [],
+      "compatibility": [],
+      "details": {
+        "priority": "P1",
+        "originClass": "official",
+        "delivery": "vendor-external-server",
+        "maturity": "experimental",
+        "consumers": [
+          "lia-forge",
+          "lia-studio"
+        ],
+        "installation": "unknown",
+        "configuration": "unknown",
+        "connectivityVerified": false,
+        "declaredTransport": "stdio",
+        "networkScope": "Conexão TCP separada entre servidor e add-on.",
+        "effectScope": "O fornecedor alerta que Python gerado pelo modelo é executado sem proteções próprias para os dados acessíveis.",
+        "reviewPolicy": "Apenas referência. Sem modelo de configuração ou conexão nesta revisão.",
+        "requiresRunningInstance": true
+      },
+      "dependencies": [
+        {
+          "targetId": "urn:lia:cap:7438a68f-d702-457b-8aac-380402a7d7d1",
+          "required": true,
+          "phase": "editor-automation"
+        }
+      ],
+      "environment": {
+        "runtime": "Python >=3.10 no pacote documentado; Blender 5.1+ em execução com add-on habilitado"
+      }
+    },
+    {
+      "id": "urn:lia:cap:7438a68f-d702-457b-8aac-380402a7d7d1",
+      "revisionId": "native-engine-ref-2026-12-06.1",
+      "kind": "plugin",
+      "name": "Blender Lab MCP Add-on",
+      "version": null,
+      "description": "Extensão do Blender Lab que conecta a cena ativa ao servidor MCP externo.",
+      "origins": [
+        {
+          "project": "external",
+          "repository": "https://projects.blender.org/lab/blender_mcp",
+          "path": "addon/blender_mcp_addon/blender_manifest.toml",
+          "branch": "main",
+          "commit": "f668dc877cf4c7be43be0573efd49396926f4e7e",
+          "maintainer": "Blender Lab",
+          "evidenceIds": [
+            "blender-lab",
+            "blender-addon-manifest"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "scheme": "lia-native-capability-key",
+          "value": "blender-lab-mcp-addon",
+          "authority": "lia-agent-hub"
+        }
+      ],
+      "license": {
+        "declared": "GPL-3.0-or-later",
+        "redistribution": {
+          "status": "pending",
+          "authorizationIds": []
+        }
+      },
+      "integrity": [],
+      "compatibility": [],
+      "details": {
+        "priority": "P1",
+        "originClass": "official",
+        "delivery": "vendor-extension",
+        "maturity": "experimental",
+        "consumers": [
+          "lia-forge",
+          "lia-studio"
+        ],
+        "installation": "unknown",
+        "configuration": "unknown",
+        "connectivityVerified": false,
+        "networkScope": "Socket TCP local documentado pelo manifesto.",
+        "effectScope": "Executa chamadas no Blender. Revisão de isolamento e escopo pendente.",
+        "versionScope": "Blender 5.1.0 ou posterior."
+      }
+    },
+    {
+      "id": "urn:lia:cap:375be90e-976d-4ddf-8915-aa717620d0ca",
+      "revisionId": "native-engine-ref-2026-12-06.1",
+      "kind": "cli",
+      "name": "Blender CLI",
+      "version": null,
+      "description": "Renderização em lote e automação em background, com permissões e saídas próprias do host.",
+      "origins": [
+        {
+          "project": "external",
+          "maintainer": "Blender Foundation",
+          "evidenceIds": [
+            "blend"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "scheme": "lia-native-capability-key",
+          "value": "blender-cli",
+          "authority": "lia-agent-hub"
+        }
+      ],
+      "license": {
+        "declared": null,
+        "redistribution": {
+          "status": "pending",
+          "authorizationIds": []
+        }
+      },
+      "integrity": [],
+      "compatibility": [],
+      "details": {
+        "priority": "P1",
+        "originClass": "official",
+        "delivery": "native-cli",
+        "maturity": "documented",
+        "consumers": [
+          "lia-studio",
+          "lia-forge"
+        ],
+        "installation": "unknown",
+        "configuration": "unknown",
+        "connectivityVerified": false
+      }
+    },
+    {
+      "id": "urn:lia:cap:6311ad22-aab3-4cfb-b9d3-e06c6f835802",
+      "revisionId": "native-engine-ref-2026-12-06.1",
+      "kind": "resource",
+      "name": "Blender Python API",
+      "version": null,
+      "description": "Inspeção e automação de modelagem, materiais, rig, animação, composição e exportação.",
+      "origins": [
+        {
+          "project": "external",
+          "maintainer": "Blender Foundation",
+          "evidenceIds": [
+            "bpy"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "scheme": "lia-native-capability-key",
+          "value": "blender-bpy",
+          "authority": "lia-agent-hub"
+        }
+      ],
+      "license": {
+        "declared": null,
+        "redistribution": {
+          "status": "pending",
+          "authorizationIds": []
+        }
+      },
+      "integrity": [],
+      "compatibility": [],
+      "details": {
+        "priority": "P1",
+        "originClass": "official",
+        "delivery": "native-api",
+        "maturity": "documented",
+        "consumers": [
+          "lia-studio",
+          "lia-forge"
+        ],
+        "installation": "unknown",
+        "configuration": "unknown",
+        "connectivityVerified": false
+      }
+    },
+    {
+      "id": "urn:lia:cap:f2fb3791-ddaf-4607-8f24-1534c235ec95",
+      "revisionId": "native-engine-ref-2026-12-06.1",
+      "kind": "resource",
+      "name": "Krita Python API",
+      "version": null,
+      "description": "Candidato de automação 2D, texturas e ilustração; requer validação de plugin e versão.",
+      "origins": [
+        {
+          "project": "external",
+          "maintainer": "Krita Foundation",
+          "evidenceIds": [
+            "krita"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "scheme": "lia-native-capability-key",
+          "value": "krita",
+          "authority": "lia-agent-hub"
+        }
+      ],
+      "license": {
+        "declared": null,
+        "redistribution": {
+          "status": "pending",
+          "authorizationIds": []
+        }
+      },
+      "integrity": [],
+      "compatibility": [],
+      "details": {
+        "priority": "P2",
+        "originClass": "official",
+        "delivery": "native-api",
+        "maturity": "candidate",
+        "consumers": [
+          "lia-forge",
+          "lia-studio"
+        ],
+        "installation": "unknown",
+        "configuration": "unknown",
+        "connectivityVerified": false
+      }
+    },
+    {
+      "id": "urn:lia:cap:ecb05a28-5246-4287-a2a7-bbf6e28103db",
+      "revisionId": "native-engine-ref-2026-12-06.1",
+      "kind": "cli",
+      "name": "FFmpeg CLI",
+      "version": null,
+      "description": "Candidato a conversão e inspeção audiovisual; revisão de build, codecs e escopo jurídico pendente.",
+      "origins": [
+        {
+          "project": "external",
+          "maintainer": "FFmpeg project",
+          "evidenceIds": [
+            "ffmpeg"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "scheme": "lia-native-capability-key",
+          "value": "ffmpeg",
+          "authority": "lia-agent-hub"
+        }
+      ],
+      "license": {
+        "declared": null,
+        "redistribution": {
+          "status": "pending",
+          "authorizationIds": []
+        }
+      },
+      "integrity": [],
+      "compatibility": [],
+      "details": {
+        "priority": "P2",
+        "originClass": "official",
+        "delivery": "native-cli",
+        "maturity": "candidate",
+        "consumers": [
+          "lia-forge",
+          "lia-studio",
+          "lia-project"
+        ],
+        "installation": "unknown",
+        "configuration": "unknown",
+        "connectivityVerified": false
+      }
+    },
+    {
+      "id": "urn:lia:cap:39991552-48bc-4799-805c-0ce3e09e27d5",
+      "revisionId": "native-engine-ref-2026-12-06.1",
+      "kind": "resource",
+      "name": "Meshroom CLI e pipeline",
+      "version": null,
+      "description": "Candidato a reconstrução 3D; GPU, entrada, versão e regras para dados ainda precisam de validação.",
+      "origins": [
+        {
+          "project": "external",
+          "maintainer": "AliceVision",
+          "evidenceIds": [
+            "mesh"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "scheme": "lia-native-capability-key",
+          "value": "meshroom",
+          "authority": "lia-agent-hub"
+        }
+      ],
+      "license": {
+        "declared": null,
+        "redistribution": {
+          "status": "pending",
+          "authorizationIds": []
+        }
+      },
+      "integrity": [],
+      "compatibility": [],
+      "details": {
+        "priority": "P2",
+        "originClass": "official",
+        "delivery": "native-api",
+        "maturity": "candidate",
+        "consumers": [
+          "lia-forge",
+          "lia-studio"
+        ],
+        "installation": "unknown",
+        "configuration": "unknown",
+        "connectivityVerified": false
+      }
+    }
+  ],
+  "evidence": [
+    {
+      "id": "epic",
+      "kind": "vendor-documentation",
+      "locator": "https://dev.epicgames.com/documentation/unreal-engine/unreal-mcp-in-unreal-editor",
+      "recordedAt": "2026-12-06T00:00:00-03:00",
+      "recordedBy": "Lia Agent Hub",
+      "subject": "native-engine-inventory:epic"
+    },
+    {
+      "id": "ue58",
+      "kind": "vendor-documentation",
+      "locator": "https://dev.epicgames.com/documentation/unreal-engine/unreal-engine-5-9-release-notes",
+      "recordedAt": "2026-12-06T00:00:00-03:00",
+      "recordedBy": "Lia Agent Hub",
+      "subject": "native-engine-inventory:ue58"
+    },
+    {
+      "id": "fab",
+      "kind": "vendor-documentation",
+      "locator": "https://dev.epicgames.com/documentation/unreal-engine/unreal-engine-5-9-preview-release-notes",
+      "recordedAt": "2026-12-06T00:00:00-03:00",
+      "recordedBy": "Lia Agent Hub",
+      "subject": "native-engine-inventory:fab"
+    },
+    {
+      "id": "autom",
+      "kind": "vendor-documentation",
+      "locator": "https://dev.epicgames.com/documentation/unreal-engine/scripting-and-automating-the-unreal-editor",
+      "recordedAt": "2026-12-06T00:00:00-03:00",
+      "recordedBy": "Lia Agent Hub",
+      "subject": "native-engine-inventory:autom"
+    },
+    {
+      "id": "utility",
+      "kind": "vendor-documentation",
+      "locator": "https://dev.epicgames.com/documentation/unreal-engine/editor-utility-widgets-in-unreal-engine",
+      "recordedAt": "2026-12-06T00:00:00-03:00",
+      "recordedBy": "Lia Agent Hub",
+      "subject": "native-engine-inventory:utility"
+    },
+    {
+      "id": "ubt",
+      "kind": "vendor-documentation",
+      "locator": "https://dev.epicgames.com/documentation/unreal-engine/unreal-build-tool-in-unreal-engine",
+      "recordedAt": "2026-12-06T00:00:00-03:00",
+      "recordedBy": "Lia Agent Hub",
+      "subject": "native-engine-inventory:ubt"
+    },
+    {
+      "id": "uat",
+      "kind": "vendor-documentation",
+      "locator": "https://dev.epicgames.com/documentation/unreal-engine/unreal-automation-tool-overview-for-unreal-engine",
+      "recordedAt": "2026-12-06T00:00:00-03:00",
+      "recordedBy": "Lia Agent Hub",
+      "subject": "native-engine-inventory:uat"
+    },
+    {
+      "id": "framework",
+      "kind": "vendor-documentation",
+      "locator": "https://dev.epicgames.com/documentation/unreal-engine/automation-system-user-guide-in-unreal-engine",
+      "recordedAt": "2026-12-06T00:00:00-03:00",
+      "recordedBy": "Lia Agent Hub",
+      "subject": "native-engine-inventory:framework"
+    },
+    {
+      "id": "unity",
+      "kind": "vendor-documentation",
+      "locator": "https://docs.unity.com/en-us/unity-cli/replace-mcp-server-unity-cli",
+      "recordedAt": "2026-12-06T00:00:00-03:00",
+      "recordedBy": "Lia Agent Hub",
+      "subject": "native-engine-inventory:unity"
+    },
+    {
+      "id": "unityBatch",
+      "kind": "vendor-documentation",
+      "locator": "https://docs.unity3d.com/6000.0/Documentation/Manual/EditorCommandLineArguments.html",
+      "recordedAt": "2026-12-06T00:00:00-03:00",
+      "recordedBy": "Lia Agent Hub",
+      "subject": "native-engine-inventory:unityBatch"
+    },
+    {
+      "id": "godot",
+      "kind": "vendor-documentation",
+      "locator": "https://docs.godotengine.org/en/stable/tutorials/editor/command_line_tutorial.html",
+      "recordedAt": "2026-12-06T00:00:00-03:00",
+      "recordedBy": "Lia Agent Hub",
+      "subject": "native-engine-inventory:godot"
+    },
+    {
+      "id": "godotPlugin",
+      "kind": "vendor-documentation",
+      "locator": "https://docs.godotengine.org/en/stable/tutorials/plugins/editor/making_plugins.html",
+      "recordedAt": "2026-12-06T00:00:00-03:00",
+      "recordedBy": "Lia Agent Hub",
+      "subject": "native-engine-inventory:godotPlugin"
+    },
+    {
+      "id": "godotLicense",
+      "kind": "vendor-documentation",
+      "locator": "https://docs.godotengine.org/en/stable/about/complying_with_licenses.html",
+      "recordedAt": "2026-12-06T00:00:00-03:00",
+      "recordedBy": "Lia Agent Hub",
+      "subject": "native-engine-inventory:godotLicense"
+    },
+    {
+      "id": "blend",
+      "kind": "vendor-documentation",
+      "locator": "https://docs.blender.org/manual/en/latest/advanced/command_line/arguments.html",
+      "recordedAt": "2026-12-06T00:00:00-03:00",
+      "recordedBy": "Lia Agent Hub",
+      "subject": "native-engine-inventory:blend"
+    },
+    {
+      "id": "bpy",
+      "kind": "vendor-documentation",
+      "locator": "https://docs.blender.org/api/current/",
+      "recordedAt": "2026-12-06T00:00:00-03:00",
+      "recordedBy": "Lia Agent Hub",
+      "subject": "native-engine-inventory:bpy"
+    },
+    {
+      "id": "krita",
+      "kind": "vendor-documentation",
+      "locator": "https://docs.krita.org/en/user_manual/python_scripting/introduction_to_python_scripting.html",
+      "recordedAt": "2026-12-06T00:00:00-03:00",
+      "recordedBy": "Lia Agent Hub",
+      "subject": "native-engine-inventory:krita"
+    },
+    {
+      "id": "ffmpeg",
+      "kind": "vendor-documentation",
+      "locator": "https://ffmpeg.org/ffmpeg.html",
+      "recordedAt": "2026-12-06T00:00:00-03:00",
+      "recordedBy": "Lia Agent Hub",
+      "subject": "native-engine-inventory:ffmpeg"
+    },
+    {
+      "id": "mesh",
+      "kind": "vendor-documentation",
+      "locator": "https://meshroom-manual.readthedocs.io/en/latest/",
+      "recordedAt": "2026-12-06T00:00:00-03:00",
+      "recordedBy": "Lia Agent Hub",
+      "subject": "native-engine-inventory:mesh"
+    },
+    {
+      "id": "studio",
+      "kind": "commit",
+      "locator": "https://github.com/BloomRX/Lia-Studio/blob/e15caf28aaee88119f31e47727a41c06807a2b2c/docs/UNREAL-ADAPTER-CHECKPOINT-2026-12-06.md",
+      "recordedAt": "2026-12-06T00:00:00-03:00",
+      "recordedBy": "Lia Agent Hub",
+      "subject": "native-engine-inventory:studio"
+    },
+    {
+      "id": "unity-cli-doc",
+      "kind": "reference",
+      "locator": "https://docs.unity.com/en-us/unity-cli/use-unity-cli",
+      "recordedAt": "2026-12-06T00:00:00-03:00",
+      "recordedBy": "Lia Agent Hub",
+      "subject": "native-engine-inventory:unity-cli-doc"
+    },
+    {
+      "id": "unity-skill",
+      "kind": "reference",
+      "locator": "https://github.com/Unity-Technologies/skills/blob/32c972ac38dca9d1324eb6dd7f906aa9c4c7f827/skills/unity-cli/SKILL.md",
+      "recordedAt": "2026-12-06T00:00:00-03:00",
+      "recordedBy": "Lia Agent Hub",
+      "subject": "native-engine-inventory:unity-skill"
+    },
+    {
+      "id": "unity-skill-license",
+      "kind": "reference",
+      "locator": "https://github.com/Unity-Technologies/skills/blob/32c972ac38dca9d1324eb6dd7f906aa9c4c7f827/LICENSE.md",
+      "recordedAt": "2026-12-06T00:00:00-03:00",
+      "recordedBy": "Lia Agent Hub",
+      "subject": "native-engine-inventory:unity-skill-license"
+    },
+    {
+      "id": "unity-agent-plugin-license",
+      "kind": "reference",
+      "locator": "https://github.com/Unity-Technologies/unity-agent-plugin/blob/fa46de8591a2e9be4be75de54fb1fe7ca0e8f802/LICENSE.md",
+      "recordedAt": "2026-12-06T00:00:00-03:00",
+      "recordedBy": "Lia Agent Hub",
+      "subject": "native-engine-inventory:unity-agent-plugin-license"
+    },
+    {
+      "id": "blender-lab",
+      "kind": "reference",
+      "locator": "https://www.blender.org/lab/mcp-server/",
+      "recordedAt": "2026-12-06T00:00:00-03:00",
+      "recordedBy": "Lia Agent Hub",
+      "subject": "native-engine-inventory:blender-lab"
+    },
+    {
+      "id": "blender-mcp-manifest",
+      "kind": "reference",
+      "locator": "https://projects.blender.org/lab/blender_mcp/src/commit/5181fa06d5c601e910eb680a0012d20d1203b8d5/mcp/manifest.json",
+      "recordedAt": "2026-12-06T00:00:00-03:00",
+      "recordedBy": "Lia Agent Hub",
+      "subject": "native-engine-inventory:blender-mcp-manifest"
+    },
+    {
+      "id": "blender-addon-manifest",
+      "kind": "reference",
+      "locator": "https://projects.blender.org/lab/blender_mcp/src/commit/f668dc877cf4c7be43be0573efd49396926f4e7e/addon/blender_mcp_addon/blender_manifest.toml",
+      "recordedAt": "2026-12-06T00:00:00-03:00",
+      "recordedBy": "Lia Agent Hub",
+      "subject": "native-engine-inventory:blender-addon-manifest"
+    }
+  ]
+}

@@ -11,6 +11,7 @@ O que estes testes protegem, em ordem de importância:
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 from pathlib import Path
 
@@ -25,8 +26,11 @@ from lia_agenthub.adapters.inventory_intake import (
     InventoryIntake,
 )
 from lia_agenthub.cli import main as cli_main
+from lia_agenthub.domain.mcp import config_para_host, ler_descritor
 
-EXEMPLO = Path(__file__).resolve().parents[2] / "docs" / "examples" / "central-capability-inventory.v1.json"
+DOCS = Path(__file__).resolve().parents[2] / "docs"
+EXEMPLO = DOCS / "examples" / "central-capability-inventory.v1.json"
+INVENTARIO_ENGINES = DOCS / "operations" / "evidence" / "native-engine-capabilities.inventory.json"
 
 
 @pytest.fixture
@@ -562,3 +566,67 @@ def test_alias_compartilhado_vai_para_quarentena_real(
     estado = json.loads((Path(locations.common) / "Inventarios" / "estado.json")
                         .read_text(encoding="utf-8"))
     assert segundo["records"][0]["id"] not in estado
+
+
+def test_recebe_referencias_de_engines_sem_promover_estado(intake, locations):
+    from lia_agenthub.app import AgentHub
+
+    raw = INVENTARIO_ENGINES.read_bytes()
+    assert b"\r\n" not in raw
+    registro_origem = json.loads(raw)
+    declarados = registro_origem["records"]
+    identidade = {r["id"]: r for r in declarados}
+
+    assert registro_origem["complete"] is False
+    assert {r["details"]["priority"] for r in declarados} == {"P0", "P1", "P2"}
+    assert all(r["details"]["installation"] == "unknown" for r in declarados)
+    assert all(r["details"]["connectivityVerified"] is False for r in declarados)
+    assert all(r["license"]["redistribution"]["status"] != "allowed" for r in declarados)
+
+    preview = intake.previsualizar(INVENTARIO_ENGINES)
+    assert preview.ok and not preview.efetivado
+    assert _sem_dados(locations)
+
+    recebido = intake.receber(INVENTARIO_ENGINES)
+    assert recebido.ok and recebido.efetivado
+    assert len(recebido.classificados) == len(declarados)
+    assert all(c.classe.value == "new" and c.admitido for c in recebido.classificados)
+
+    estado = AgentHub(locations).inventory_state()
+    assert estado["ok"] and estado["maxState"] == "inventoried"
+    assert {r["id"] for r in estado["records"]} == identidade.keys()
+    assert all(r["state"] == "inventoried" for r in estado["records"])
+    [antigo] = [r for r in declarados if r["details"]["maturity"] == "deprecated"]
+    sucessor = identidade[antigo["details"]["replacementId"]]
+    assert antigo["id"] != sucessor["id"]
+    assert sucessor["kind"] == antigo["kind"] == "mcp-server"
+    assert any(r["kind"] == "agent-skill" for r in declarados)
+    assert all(dep["targetId"] in identidade for r in declarados
+               for dep in r.get("dependencies", []) if "targetId" in dep)
+
+    repetido = intake.previsualizar(INVENTARIO_ENGINES)
+    assert repetido.ok
+    assert all(c.classe.value == "exact-duplicate" for c in repetido.classificados)
+
+
+def test_descritor_unreal_e_configuracao_revisavel_correspondem_ao_inventario():
+    exemplos = DOCS / "examples" / "unreal-mcp"
+    raw = (exemplos / "mcp.json").read_bytes()
+    inventario = json.loads(INVENTARIO_ENGINES.read_bytes())
+    [registro] = [r for r in inventario["records"] if r["name"] == "Unreal MCP"]
+    [sha] = registro["integrity"]
+    assert sha["scope"] == "lia-example-descriptor-utf8-lf"
+    assert hashlib.sha256(raw).hexdigest() == sha["digest"]
+
+    servidor = ler_descritor({"mcp.json": raw})
+    assert servidor is not None
+    assert servidor.transport == registro["details"]["declaredTransport"]
+    assert servidor.authentication == registro["details"]["authenticationMode"]
+    assert servidor.endpoint == registro["details"]["exampleEndpoint"]
+    assert [tool["name"] for tool in servidor.tools] == registro["details"]["toolDiscovery"]
+    assert servidor.headers == []
+    assert servidor.as_dict()["connectivityVerified"] is False
+
+    configuracao = config_para_host(servidor, nome="unreal-mcp")
+    assert configuracao["bloco"] == json.loads((exemplos / "client-config.example.json").read_bytes())
+    assert configuracao["executadoPeloHub"] is False
