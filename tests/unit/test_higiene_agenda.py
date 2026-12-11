@@ -1,4 +1,5 @@
 import json
+import re
 import runpy
 import subprocess
 import sys
@@ -49,6 +50,10 @@ def _consulta_xml(descricao):
             '</Description></RegistrationInfo></Task>').encode("utf-16")
 
 
+def _tarefa_inexistente(args):
+    return _retorno(args, 1, erro=b"ERROR: The system cannot find the file specified.")
+
+
 def test_instalacao_simulada_gera_plano_e_xml(caminhos, capsys, monkeypatch):
     monkeypatch.setattr(agenda, "_usuario_atual", lambda: "DOMÍNIO\\conta")
     codigo = cli.main([
@@ -61,6 +66,10 @@ def test_instalacao_simulada_gera_plano_e_xml(caminhos, capsys, monkeypatch):
     assert plano["nome"] == NOME
     assert plano["aplicado"] is False
     assert plano["efeitos"] and plano["intervalo_min"] == 7
+    assert any("Consulta o XML" in efeito for efeito in plano["efeitos"])
+    assert any("Salva o XML anterior" in efeito for efeito in plano["efeitos"])
+    assert "anterior" not in plano
+    assert not list(caminhos["pasta"].glob("agenda-anterior-*"))
     assert "&amp;" in plano["xml"]
     assert "Higiene & revisão" in plano["comando"]
     xml = ET.fromstring(plano["xml"])
@@ -97,6 +106,8 @@ def test_instalar_aplicado_cria_e_consulta(caminhos):
         assert opcoes["timeout"] == agenda.TIMEOUT
         assert opcoes["creationflags"] == getattr(subprocess, "CREATE_NO_WINDOW", 0)
         chamadas.append(args[1:])
+        if args[1:] == ["/Query", "/TN", NOME, "/XML"]:
+            return _tarefa_inexistente(args)
         if args[1] == "/Create":
             xml = Path(args[5])
             temporarios.append(xml)
@@ -111,8 +122,12 @@ def test_instalar_aplicado_cria_e_consulta(caminhos):
     assert codigo == 0
     assert resultado["aplicado"] and resultado["existe"]
     assert resultado["intervalo_min"] == 5
+    assert resultado["anterior"] == "inexistente"
+    assert "arquivo_anterior" not in resultado
+    assert not list(caminhos["pasta"].glob("agenda-anterior-*"))
     assert chamadas == [
-        ["/Create", "/TN", NOME, "/XML", str(temporarios[0]), "/F"],
+        ["/Query", "/TN", NOME, "/XML"],
+        ["/Create", "/TN", NOME, "/XML", str(temporarios[0])],
         ["/Query", "/TN", NOME, "/FO", "CSV", "/V", "/NH"],
     ]
     assert not temporarios[0].parent.exists()
@@ -120,6 +135,8 @@ def test_instalar_aplicado_cria_e_consulta(caminhos):
 
 def test_instalacao_reporta_registro_se_consulta_falhar(caminhos):
     def runner(args, **_):
+        if args[1:] == ["/Query", "/TN", NOME, "/XML"]:
+            return _tarefa_inexistente(args)
         if args[1] == "/Query":
             raise subprocess.TimeoutExpired(args, agenda.TIMEOUT)
         assert args[1] == "/Create"
@@ -127,6 +144,62 @@ def test_instalacao_reporta_registro_se_consulta_falhar(caminhos):
 
     resumo, codigo = agenda.executar("instalar", aplicar=True, runner=runner, **caminhos)
     assert codigo == 2 and resumo["aplicado"] is True and "/Query" in resumo["erro"]
+
+
+@pytest.mark.parametrize("descricao", ["Tarefa externa", f"{agenda.MARCADOR}0"])
+def test_instalacao_recusa_nome_ocupado(caminhos, descricao):
+    def runner(args, **_):
+        assert args[1:] == ["/Query", "/TN", NOME, "/XML"]
+        return _retorno(args, saida=_consulta_xml(descricao))
+
+    resumo, codigo = agenda.executar("instalar", aplicar=True, runner=runner, **caminhos)
+    assert codigo == 1 and resumo["erro"] == "nome_ocupado" and not resumo["aplicado"]
+    assert not list(caminhos["pasta"].glob("agenda-anterior-*"))
+
+
+def test_instalacao_salva_xml_anterior_antes_de_atualizar(caminhos):
+    anterior = _consulta_xml(f"Higiene anterior ({agenda.MARCADOR})")
+    caminhos["pasta"] = caminhos["pasta"] / "dados"
+    chamadas = []
+    backups = []
+
+    def runner(args, **_):
+        chamadas.append(args[1:])
+        if args[1:] == ["/Query", "/TN", NOME, "/XML"]:
+            assert not caminhos["pasta"].exists()
+            return _retorno(args, saida=anterior)
+        if args[1] == "/Create":
+            backups.extend(caminhos["pasta"].iterdir())
+            backup, = backups
+            assert backup.read_bytes() == anterior
+            assert args[6:] == ["/F"]
+            return _retorno(args)
+        return _retorno(args, saida=_estado_csv())
+
+    resumo, codigo = agenda.executar("instalar", aplicar=True, runner=runner, **caminhos)
+    assert codigo == 0 and resumo["anterior"] == "salvo" and resumo["aplicado"]
+    assert [chamada[0] for chamada in chamadas] == ["/Query", "/Create", "/Query"]
+    assert resumo["arquivo_anterior"] == backups[0].name
+    assert re.fullmatch(r"agenda-anterior-\d{8}-\d{6}\.xml", resumo["arquivo_anterior"])
+
+
+def test_instalacao_aborta_se_backup_falhar(caminhos, monkeypatch):
+    anterior = _consulta_xml(agenda.MARCADOR)
+
+    def runner(args, **_):
+        assert args[1:] == ["/Query", "/TN", NOME, "/XML"]
+        return _retorno(args, saida=anterior)
+
+    def falhar(arquivo, dados):
+        assert arquivo.parent == caminhos["pasta"] and dados == anterior
+        raise PermissionError(str(arquivo))
+
+    monkeypatch.setattr(agenda, "atomic_write_bytes", falhar)
+    resumo, codigo = agenda.executar("instalar", aplicar=True, runner=runner, **caminhos)
+    assert codigo == 2 and not resumo["aplicado"] and "backup" in resumo["erro"]
+    assert str(caminhos["pasta"]) not in resumo["erro"]
+    assert "arquivo_anterior" not in resumo
+    assert not list(caminhos["pasta"].glob("agenda-anterior-*"))
 
 
 @pytest.mark.parametrize("intervalo", ["1", "60"])

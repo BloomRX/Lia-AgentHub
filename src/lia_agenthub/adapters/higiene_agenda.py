@@ -13,6 +13,7 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from .atomic import atomic_write_bytes, dir_lock
 from .higiene_windows import _sistema
 
 NOME_PADRAO = "Lia-AgentHub-Higiene"
@@ -42,14 +43,13 @@ def _usuario_atual():
     return usuario.value
 
 
-def _caminho(caminho, opcao, *, diretorio=False):
+def _caminho(caminho, opcao):
     try:
-        existe = caminho.is_dir() if diretorio else caminho.is_file()
+        existe = caminho.is_file()
     except OSError:
         existe = False
     if not caminho.is_absolute() or not existe:
-        tipo = "diretório" if diretorio else "arquivo"
-        raise ValueError(f"{opcao} exige um {tipo} existente com caminho absoluto.")
+        raise ValueError(f"{opcao} exige um arquivo existente com caminho absoluto.")
     return Path(os.path.normpath(caminho))
 
 
@@ -68,7 +68,6 @@ def _plano(nome, intervalo, pythonw, script, pasta):
     if script is None:
         script = Path(__file__).resolve().parents[3] / "scripts" / "higiene_run.pyw"
     script = _caminho(script, "--script")
-    pasta = _caminho(pasta, "--dir-higiene", diretorio=True)
 
     # Os caminhos são absolutos e ficam entre aspas, inclusive sem espaços.
     # O backslash final de uma raiz precisa ser dobrado antes da aspa final.
@@ -110,7 +109,10 @@ def _plano(nome, intervalo, pythonw, script, pasta):
         "xml": ET.tostring(tarefa, encoding="utf-16", xml_declaration=True).decode("utf-16"),
         "intervalo_min": minutos,
         "efeitos": [
+            "Consulta o XML da tarefa de mesmo nome e recusa a instalação se faltar o marcador de higiene.",
+            "Salva o XML anterior no diretório de higiene antes de substituir uma tarefa marcada.",
             "Registra ou atualiza uma tarefa para a conta atual.",
+            "Consulta o estado da tarefa após o registro.",
             "Executa um passe de higiene com limpeza elegível na sessão interativa.",
         ],
         "aplicado": False,
@@ -156,7 +158,7 @@ def _nao_encontrada(resultado):
 def _consultar(nome, formato, *, runner):
     resultado = _schtasks("/Query", "/TN", nome, *formato, runner=runner)
     if resultado.returncode == 0:
-        return _decodificar(resultado.stdout)
+        return resultado.stdout
     if _nao_encontrada(resultado):
         return None
     raise FalhaAgenda(f"Falha em schtasks /Query (código {resultado.returncode}).")
@@ -170,7 +172,7 @@ def _estado(nome, *, runner):
     # As posições do formato CSV são fixas. Os cabeçalhos, estados e datas
     # são localizados pelo Windows. Não repassar as colunas de conta e ação.
     try:
-        linha, = (row for row in csv.reader(saida.splitlines(), strict=True) if row)
+        linha, = (row for row in csv.reader(_decodificar(saida).splitlines(), strict=True) if row)
         if len(linha) < 7 or linha[1].casefold() != ("\\" + nome).casefold():
             raise ValueError
     except (csv.Error, ValueError):
@@ -180,6 +182,28 @@ def _estado(nome, *, runner):
         estado["ultimo_resultado"] = int(ultimo, 16 if ultimo.startswith("0x") else 10)
     estado.update(estado=linha[3], proxima_execucao=linha[2])
     return estado
+
+
+def _descricao_tarefa(xml):
+    try:
+        tarefa = ET.fromstring(_decodificar(xml))
+    except ET.ParseError:
+        raise FalhaAgenda("XML inválido em schtasks /Query.") from None
+    if tarefa.tag != f"{{{NAMESPACE}}}Task":
+        raise FalhaAgenda("XML inesperado em schtasks /Query.")
+    return tarefa.findtext("t:RegistrationInfo/t:Description", "", {"t": NAMESPACE})
+
+
+def _salvar_anterior(pasta, xml):
+    backup = pasta / f"agenda-anterior-{datetime.now():%Y%m%d-%H%M%S}.xml"
+    try:
+        with dir_lock(backup.with_suffix(".lock")) as adquirido:
+            if not adquirido or os.path.lexists(backup):
+                raise FalhaAgenda("Já existe um backup para este horário. Tente novamente.")
+            atomic_write_bytes(backup, xml)
+    except OSError:
+        raise FalhaAgenda("Falha ao gravar o backup do XML anterior.") from None
+    return backup.name
 
 
 def executar(operacao, *, nome=None, aplicar=False, intervalo=None, pythonw=None,
@@ -196,12 +220,28 @@ def executar(operacao, *, nome=None, aplicar=False, intervalo=None, pythonw=None
         if operacao == "estado":
             resposta.update(_estado(nome, runner=runner))
         elif operacao == "instalar":
+            if not pasta.is_absolute() or (pasta.exists() and not pasta.is_dir()):
+                raise ValueError("--dir-higiene exige um caminho absoluto de diretório.")
+            pasta = Path(os.path.normpath(pasta))
             resposta.update(_plano(nome, intervalo, pythonw, script, pasta))
             if aplicar:
+                anterior = _consultar(nome, ("/XML",), runner=runner)
+                opcoes_criacao = ()
+                if anterior is None:
+                    resposta["anterior"] = "inexistente"
+                else:
+                    descricao = _descricao_tarefa(anterior)
+                    if not re.search(rf"(?<![\w:-]){re.escape(MARCADOR)}(?![\w:-])", descricao):
+                        return resposta | {"erro": "nome_ocupado"}, 1
+                    arquivo = _salvar_anterior(pasta, anterior)
+                    resposta.update(anterior="salvo", arquivo_anterior=arquivo)
+                    opcoes_criacao = ("/F",)
                 with tempfile.TemporaryDirectory(prefix="lia-higiene-agenda-") as temporario:
                     xml = Path(temporario) / "tarefa.xml"
                     xml.write_text(resposta["xml"], encoding="utf-16", newline="\n")
-                    retorno = _schtasks("/Create", "/TN", nome, "/XML", str(xml), "/F", runner=runner)
+                    retorno = _schtasks(
+                        "/Create", "/TN", nome, "/XML", str(xml), *opcoes_criacao, runner=runner,
+                    )
                     if retorno.returncode:
                         raise FalhaAgenda(f"Falha em schtasks /Create (código {retorno.returncode}).")
                     resposta["aplicado"] = True
@@ -215,14 +255,7 @@ def executar(operacao, *, nome=None, aplicar=False, intervalo=None, pythonw=None
                 resposta["existe"] = xml is not None
                 if xml is None:
                     return resposta, 0
-                try:
-                    tarefa = ET.fromstring(xml)
-                except ET.ParseError:
-                    raise FalhaAgenda("XML inválido em schtasks /Query.") from None
-                if tarefa.tag != f"{{{NAMESPACE}}}Task":
-                    raise FalhaAgenda("XML inesperado em schtasks /Query.")
-                descricao = tarefa.findtext("t:RegistrationInfo/t:Description", "", {"t": NAMESPACE})
-                if MARCADOR not in descricao:
+                if MARCADOR not in _descricao_tarefa(xml):
                     resposta["erro"] = "nao_e_nossa"
                     return resposta, 1
                 retorno = _schtasks("/Delete", "/TN", nome, "/F", runner=runner)
