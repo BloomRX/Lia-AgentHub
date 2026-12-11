@@ -26,6 +26,7 @@ pip install -e ".[dev]"
 |---|---|
 | `bash scripts/dev.sh` | Sobe o Hub em modo desenvolvimento |
 | `python3 scripts/run_dev.py 8000` | Sobe escutando em `0.0.0.0` para preview |
+| `lia-agenthub diagnostico --ports 8000,8765 --env NOME --json` | Consulta portas TCP em `127.0.0.1` e presença de variáveis por nome. `--agent-smoke EXE -- args` executa o smoke sob demanda e pode consumir cota. |
 | `bash scripts/test.sh` | Roda a suíte inteira |
 | `bash scripts/validate.sh` | Docs + sintaxe + testes + varredura de segredos |
 | `pwsh -File scripts/gate.ps1` / `powershell -File scripts/gate.ps1` | Gate local no Windows com as quatro etapas. Use `-PythonExe` para escolher um Python com pytest e `-Receipt` para gravar o recibo JSON |

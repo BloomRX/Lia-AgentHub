@@ -17,6 +17,11 @@ from ..domain.skills import summarize, validate_skill
 CAPABILITY = "skill.validate"
 CONTEXT_MAX_BYTES = 65_536
 BATCH_MAX_ITEMS = 8
+MAX_ENVELOPE_BYTES = 524_288
+# Compact UTF-8 submitBatch with eight empty text strings, a 43-byte token,
+# and 64 bytes for each requestId and grantId, the longest IDs v1 accepts.
+FRAMING_RESERVE_BYTES = 1_789
+BATCH_ITEM_MAX_BYTES = (MAX_ENVELOPE_BYTES - FRAMING_RESERVE_BYTES) // BATCH_MAX_ITEMS
 MAX_TTL = 3_600
 RUN_TIMEOUT = 30
 RECOVERY_LEASE_SECONDS = 5
@@ -75,11 +80,20 @@ def _encode(value: str) -> bytes:
         raise _bad("Text must be valid Unicode.") from exc
 
 
-def _context_input(context, grant_id: str) -> tuple[str, str]:
+def _context_input(context, grant_id: str, *, batch_item: int | None = None) -> tuple[str, str]:
     if not isinstance(context, dict) or set(context) != {"text"} or not isinstance(context["text"], str):
         raise _bad("Expected context.text only.")
     text = context["text"]
     content = _encode(text)
+    if batch_item is not None:
+        serialized_bytes = len(json.dumps(text, ensure_ascii=False).encode("utf-8")) - 2
+        if serialized_bytes > BATCH_ITEM_MAX_BYTES:
+            raise ExecutionError(
+                "payload_too_large",
+                f"Batch item {batch_item} context.text uses {serialized_bytes} serialized JSON bytes "
+                f"(limit {BATCH_ITEM_MAX_BYTES}) and {len(content)} decoded UTF-8 bytes "
+                f"(limit {CONTEXT_MAX_BYTES}).",
+            )
     if not content or len(content) > CONTEXT_MAX_BYTES:
         raise _bad(f"Text must contain 1–{CONTEXT_MAX_BYTES} UTF-8 bytes.")
     return text, _sha(grant_id.encode() + b"\0" + content)
@@ -91,46 +105,80 @@ def _credential_hash(token) -> str:
     return _sha(token.encode("ascii"))
 
 
+def _submission_input(request, *, batch_item: int | None = None) -> tuple[str, str, str, str]:
+    request_id = _id(request["requestId"], "requestId")
+    grant_id = _id(request["grantId"], "grantId")
+    if request["capability"] != CAPABILITY:
+        raise ExecutionError("unavailable", "Capability is unavailable for execution.")
+    text, fingerprint = _context_input(request["context"], grant_id, batch_item=batch_item)
+    return request_id, grant_id, text, fingerprint
+
+
+def _batch_input(value) -> list[tuple[str, str, str, str]]:
+    requests = _batch_items(value, "requests")
+    request_ids = set()
+    grant_ids = set()
+    submissions = []
+    for index, request in enumerate(requests, start=1):
+        if not isinstance(request, dict) or set(request) != SUBMIT_FIELDS:
+            raise _bad("Unexpected or missing batch request fields.")
+        submission = _submission_input(request, batch_item=index)
+        request_id, grant_id, _, _ = submission
+        if request_id in request_ids or grant_id in grant_ids:
+            raise _bad("Duplicate requestId or grantId in batch.")
+        request_ids.add(request_id)
+        grant_ids.add(grant_id)
+        submissions.append(submission)
+    return submissions
+
+
 class Broker:
     def __init__(self, root: Path):
         self.db = Path(root) / "supervised-execution-v1.sqlite3"
-        self.db.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        with self._transaction() as connection:
-            # Individual statements preserve the enclosing transaction.
-            for statement in (
-                """CREATE TABLE IF NOT EXISTS operator (
+        self._storage_ready = False
+
+    @staticmethod
+    def _initialize_storage(connection):
+        # Individual statements preserve the enclosing transaction.
+        for statement in (
+            """CREATE TABLE IF NOT EXISTS operator (
                     singleton INTEGER PRIMARY KEY CHECK(singleton=1), token_hash TEXT NOT NULL)""",
-                """CREATE TABLE IF NOT EXISTS consumers (
+            """CREATE TABLE IF NOT EXISTS consumers (
                     name TEXT PRIMARY KEY, token_hash TEXT UNIQUE NOT NULL)""",
-                """CREATE TABLE IF NOT EXISTS grants (
+            """CREATE TABLE IF NOT EXISTS grants (
                     id TEXT PRIMARY KEY, consumer TEXT NOT NULL REFERENCES consumers(name),
                     expires_at INTEGER NOT NULL)""",
-                """CREATE TABLE IF NOT EXISTS tasks (
+            """CREATE TABLE IF NOT EXISTS tasks (
                     id TEXT PRIMARY KEY, consumer TEXT NOT NULL REFERENCES consumers(name),
                     request_id TEXT NOT NULL, fingerprint TEXT NOT NULL,
                     grant_id TEXT UNIQUE NOT NULL REFERENCES grants(id), state TEXT NOT NULL,
                     context TEXT, deadline REAL, result TEXT, error TEXT,
                     UNIQUE(consumer, request_id))""",
-                """CREATE TABLE IF NOT EXISTS events (
+            """CREATE TABLE IF NOT EXISTS events (
                     task_id TEXT NOT NULL REFERENCES tasks(id), sequence INTEGER NOT NULL,
                     state TEXT NOT NULL, at INTEGER NOT NULL, code TEXT,
                     PRIMARY KEY(task_id, sequence))""",
-                """CREATE TABLE IF NOT EXISTS recovery_attempts (
+            """CREATE TABLE IF NOT EXISTS recovery_attempts (
                     task_id TEXT PRIMARY KEY REFERENCES tasks(id),
                     generation INTEGER NOT NULL, lease_until REAL NOT NULL)""",
-            ):
-                connection.execute(statement)
+        ):
+            connection.execute(statement)
 
     @contextmanager
     def _transaction(self):
+        if not self._storage_ready:
+            self.db.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         connection = sqlite3.connect(self.db, timeout=5, isolation_level=None)
         try:
             connection.row_factory = sqlite3.Row
             connection.execute("PRAGMA foreign_keys=ON")
             connection.execute("PRAGMA secure_delete=ON")
             connection.execute("BEGIN IMMEDIATE")
+            if not self._storage_ready:
+                self._initialize_storage(connection)
             yield connection
             connection.commit()
+            self._storage_ready = True
         except BaseException:
             connection.rollback()
             raise
@@ -184,6 +232,8 @@ class Broker:
         if set(request) != COMMON_FIELDS | TASK_FIELDS[action]:
             raise _bad("Unexpected or missing request fields.")
         digest = _credential_hash(request["token"])
+        if action == "submitBatch":
+            submissions = _batch_input(request["requests"])
         with self._transaction() as db:
             row = db.execute("SELECT name FROM consumers WHERE token_hash=?",
                              (digest,)).fetchone()
@@ -200,6 +250,9 @@ class Broker:
                 return {
                     "maxItems": BATCH_MAX_ITEMS,
                     "actions": ["submitBatch", "statusBatch"],
+                    "maxEnvelopeBytes": MAX_ENVELOPE_BYTES,
+                    "framingReserveBytes": FRAMING_RESERVE_BYTES,
+                    "batchItemMaxBytes": BATCH_ITEM_MAX_BYTES,
                 }
             if action == "discoverRecovery":
                 return {
@@ -208,9 +261,9 @@ class Broker:
                     "actions": ["lookupRequest", "startRecoverable", "recover"],
                 }
             if action == "submit":
-                return self._submit(db, consumer, request)
+                return self._submit(db, consumer, *_submission_input(request))
             if action == "submitBatch":
-                return self._submit_batch(db, consumer, request["requests"])
+                return {"tasks": [self._submit(db, consumer, *item) for item in submissions]}
             if action == "statusBatch":
                 task_ids = [_id(value, "taskId") for value in _batch_items(request["taskIds"], "taskIds")]
                 if len(task_ids) != len(set(task_ids)):
@@ -303,27 +356,7 @@ class Broker:
         for task in expired:
             self._transition(db, task["id"], "failed", code="grant-expired")
 
-    def _submit_batch(self, db, consumer, value):
-        requests = _batch_items(value, "requests")
-        request_ids = set()
-        grant_ids = set()
-        for request in requests:
-            if not isinstance(request, dict) or set(request) != SUBMIT_FIELDS:
-                raise _bad("Unexpected or missing batch request fields.")
-            request_id = _id(request["requestId"], "requestId")
-            grant_id = _id(request["grantId"], "grantId")
-            if request_id in request_ids or grant_id in grant_ids:
-                raise _bad("Duplicate requestId or grantId in batch.")
-            request_ids.add(request_id)
-            grant_ids.add(grant_id)
-        return {"tasks": [self._submit(db, consumer, request) for request in requests]}
-
-    def _submit(self, db, consumer, request):
-        request_id = _id(request["requestId"], "requestId")
-        grant_id = _id(request["grantId"], "grantId")
-        if request["capability"] != CAPABILITY:
-            raise ExecutionError("unavailable", "Capability is unavailable for execution.")
-        text, fingerprint = _context_input(request["context"], grant_id)
+    def _submit(self, db, consumer, request_id, grant_id, text, fingerprint):
         existing = db.execute("SELECT id,fingerprint FROM tasks WHERE consumer=? AND request_id=?",
                               (consumer, request_id)).fetchone()
         if existing is not None:

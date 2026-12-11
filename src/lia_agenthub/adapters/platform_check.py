@@ -8,9 +8,14 @@ from __future__ import annotations
 
 import os
 import platform
+import re
 import shutil
+import signal
+import socket
 import subprocess
 import sys
+import time
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
 # Chaves do registro onde o runtime Evergreen se registra (por-máquina e por-usuário).
@@ -150,6 +155,231 @@ def explain_launch(use_browser: bool) -> str:
     if wv2.available:
         return f"Janela integrada (WebView2 {wv2.version})."
     return wv2.how_to_fix
+
+
+def probe_local_ports(ports: Iterable[int]) -> dict[int, bool]:
+    """Verifica se cada porta aceita uma conexão TCP em 127.0.0.1."""
+    results = {}
+    for port in ports:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as client:
+            client.settimeout(0.2)
+            results[port] = client.connect_ex(("127.0.0.1", port)) == 0
+    return results
+
+
+def probe_env_presence(names: Iterable[str]) -> dict[str, bool]:
+    """Consulta apenas as chaves do ambiente do processo."""
+    keys = set(os.environ)
+    if os.name == "nt":
+        return {name: name.upper() in keys for name in names}
+    return {name: name in keys for name in names}
+
+
+# A ordem segue Classify-ProbeFailure do experimento AgentToLia.
+_PROBE_FAILURE_RULES = (
+    ("401|unauthorized|authentication|invalid api key",
+     "authentication", "Autenticação rejeitada"),
+    ("402|insufficient credits|quota exceeded|billing|payment required",
+     "quota", "Cota ou crédito insuficiente ou limite de cobrança"),
+    ("429|rate.?limit|too many requests",
+     "rate_limit", "Limite de requisições do provedor"),
+    ("ECONNREFUSED|connection refused|connectex|failed to connect|could not connect",
+     "connection_refused", "Endpoint recusou ou não aceitou conexão"),
+    ("ENOTFOUND|EAI_AGAIN|name resolution|DNS",
+     "dns", "Falha de resolução DNS"),
+    ("404|model.{0,30}(not found|unavailable)|unknown model|no available channel",
+     "model_unavailable", "Modelo ou rota não encontrado ou indisponível"),
+    ("agent.{0,30}(not found|unknown|disabled|not available)|subagent.{0,30}(not found|unavailable)",
+     "subagent_unavailable", "Subagente não reconhecido ou indisponível no modelo ou roteador"),
+    ("400|bad request|invalid request|unsupported.*tool|tool.?use.{0,30}(not supported|unsupported)",
+     "tool_protocol", "Modelo ou roteador pode não suportar o protocolo de ferramentas"),
+    ("unknown option|unrecognized option|invalid option|unknown argument|invalid tool|tools.{0,30}(invalid|unknown)",
+     "cli_argument", "Argumento ou ferramenta CLI não reconhecido"),
+    ("502|503|504|upstream|provider error|server error",
+     "provider_error", "Erro temporário no gateway ou provedor"),
+)
+
+
+def classify_probe_failure(output: str) -> tuple[str, str]:
+    """Retorna somente o código e o rótulo da primeira categoria aplicável."""
+    for pattern, code, label in _PROBE_FAILURE_RULES:
+        if re.search(pattern, output, re.IGNORECASE):
+            return code, label
+    if not output.strip():
+        return "empty_output", "Processo não retornou diagnóstico textual"
+    return "unclassified", "Erro não classificado"
+
+
+@dataclass(frozen=True)
+class AgentSmokeResult:
+    exit_code: int | None
+    timed_out: bool
+    duration_ms: float
+    category: str
+    label: str
+
+
+def _agent_smoke_command(executable: str, arguments: Sequence[str]) -> str | list[str]:
+    command = [executable, *arguments]
+    if os.name != "nt":
+        return command
+    extension = os.path.splitext(executable)[1].lower()
+    if extension == ".ps1":
+        return ["powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive",
+                "-File", *command]
+    if extension in (".cmd", ".bat"):
+        # cmd.exe expande % mesmo entre aspas e não usa o escape de aspas do CRT.
+        if any(re.search('["%\r\n\0]', arg) for arg in command):
+            raise ValueError("Argumento incompatível com cmd.exe")
+        comspec = os.environ.get("ComSpec") or "cmd.exe"
+        quoted = " ".join(f'"{arg}"' for arg in command)
+        return f'{subprocess.list2cmdline([comspec])} /d /v:off /s /c "{quoted}"'
+    return command
+
+
+def _kill_windows_descendants(root_pid: int) -> None:
+    """Encerra descendentes locais quando o taskkill está indisponível."""
+    import _winapi
+    from contextlib import ExitStack
+    from ctypes import POINTER, Structure, WinDLL, byref, c_size_t, c_void_p, sizeof
+    from ctypes.wintypes import BOOL, DWORD, FILETIME, HANDLE, LONG, MAX_PATH, WCHAR
+
+    class ProcessEntry(Structure):
+        _fields_ = [("dwSize", DWORD), ("cntUsage", DWORD), ("th32ProcessID", DWORD),
+                    ("th32DefaultHeapID", c_size_t), ("th32ModuleID", DWORD),
+                    ("cntThreads", DWORD), ("th32ParentProcessID", DWORD),
+                    ("pcPriClassBase", LONG), ("dwFlags", DWORD), ("szExeFile", WCHAR * MAX_PATH)]
+
+    kernel = WinDLL("kernel32", use_last_error=True)
+    snapshot_processes = kernel.CreateToolhelp32Snapshot
+    snapshot_processes.argtypes = (DWORD, DWORD)
+    snapshot_processes.restype = HANDLE
+    first, next_entry = kernel.Process32FirstW, kernel.Process32NextW
+    for read_entry in (first, next_entry):
+        read_entry.argtypes = (HANDLE, POINTER(ProcessEntry))
+        read_entry.restype = BOOL
+
+    process_times = kernel.GetProcessTimes
+    filetime_pointer = POINTER(FILETIME)
+    process_times.argtypes = (HANDLE, filetime_pointer, filetime_pointer,
+                              filetime_pointer, filetime_pointer)
+    process_times.restype = BOOL
+
+    def created_at(handle: int) -> int | None:
+        created, exited, kernel_time, user_time = (FILETIME() for _ in range(4))
+        if process_times(handle, byref(created), byref(exited), byref(kernel_time), byref(user_time)):
+            return (created.dwHighDateTime << 32) | created.dwLowDateTime
+        return None
+
+    snapshot = snapshot_processes(0x00000002, 0)  # TH32CS_SNAPPROCESS
+    if snapshot == c_void_p(-1).value:  # INVALID_HANDLE_VALUE
+        return
+
+    children: dict[int, list[int]] = {}
+    entry = ProcessEntry(dwSize=sizeof(ProcessEntry))
+    try:
+        found = first(snapshot, byref(entry))
+        while found:
+            children.setdefault(entry.th32ParentProcessID, []).append(entry.th32ProcessID)
+            found = next_entry(snapshot, byref(entry))
+    finally:
+        _winapi.CloseHandle(snapshot)
+
+    query = 0x1000  # PROCESS_QUERY_LIMITED_INFORMATION
+    terminate = 0x0001  # PROCESS_TERMINATE
+    with ExitStack() as handles:
+        try:
+            root = _winapi.OpenProcess(query, False, root_pid)
+        except OSError:
+            return
+        handles.callback(_winapi.CloseHandle, root)
+        root_created = created_at(root)
+        if root_created is None:
+            return
+
+        tree = [(root_pid, root, root_created)]
+        seen = {root_pid}
+        for parent, _, parent_created in tree:
+            for pid in children.get(parent, ()):
+                if pid in seen:
+                    continue
+                seen.add(pid)
+                try:
+                    handle = _winapi.OpenProcess(query | terminate, False, pid)
+                except OSError:
+                    continue
+                handles.callback(_winapi.CloseHandle, handle)
+                created = created_at(handle)
+                # Um órfão mais antigo pode referenciar um PID reutilizado.
+                if created is not None and created >= parent_created:
+                    tree.append((pid, handle, created))
+        for _, handle, _ in reversed(tree[1:]):
+            try:
+                _winapi.TerminateProcess(handle, 1)
+            except OSError:
+                continue
+
+
+def _capture_agent_smoke(command: str | list[str], timeout_seconds: float) -> tuple[int, bytes]:
+    windows = os.name == "nt"
+    process = subprocess.Popen(
+        command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        start_new_session=not windows,
+    )
+    try:
+        stdout, stderr = process.communicate(timeout=timeout_seconds)
+    except BaseException:
+        if windows:
+            taskkill = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"),
+                                    "System32", "taskkill.exe")
+            try:
+                subprocess.run(
+                    [taskkill, "/T", "/F", "/PID", str(process.pid)],
+                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    creationflags=subprocess.CREATE_NO_WINDOW, timeout=5, check=True,
+                )
+            except (OSError, subprocess.SubprocessError):
+                _kill_windows_descendants(process.pid)
+                process.kill()
+        else:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        process.wait()
+        # No Windows os leitores fecham os pipes no EOF. Esperar por eles aqui
+        # pode prender o timeout se algum descendente sobreviveu ao encerramento.
+        if not windows:
+            process.stdout.close()
+            process.stderr.close()
+        raise
+    return process.returncode, b"\n".join((stdout, stderr))
+
+
+def probe_agent_smoke(executable: str, arguments: Sequence[str], *,
+                      timeout_seconds: float = 90) -> AgentSmokeResult:
+    """Executa somente o comando solicitado e resume a saída em memória."""
+    started = time.perf_counter()
+    exit_code = None
+    timed_out = False
+    try:
+        command = _agent_smoke_command(executable, arguments)
+        exit_code, output = _capture_agent_smoke(command, timeout_seconds)
+    except subprocess.TimeoutExpired:
+        timed_out = True
+        code, label = "timeout", "Tempo limite excedido"
+    except OSError:
+        code, label = "launch_error", "Falha ao iniciar o executável"
+    except ValueError:
+        code, label = "invalid_arguments", "Argumentos incompatíveis com o executável"
+    else:
+        if exit_code == 0:
+            code, label = "success", "Processo concluído com sucesso"
+        else:
+            code, label = classify_probe_failure(output.decode("utf-8", errors="replace"))
+    return AgentSmokeResult(exit_code, timed_out, (time.perf_counter() - started) * 1000,
+                            code, label)
 
 
 # ---------------------------------------------------------------------------

@@ -126,6 +126,7 @@ Três que merecem destaque porque a pesquisa mostrou que são fáceis de perder:
 
 ### Operações
 
+- [Medição das otimizações M3](docs/operations/M3-OTIMIZACOES-MEDICAO.md)
 - [CI/CD local-first e orçamento de execução](docs/operations/LOCAL-FIRST-CI-CD.md) — política compartilhada para agentes e consumidores, com adoção rastreável, gates preservados e segurança de runners.
 
 - [Git como fonte de verdade e retenção mínima](AGENTS.md#git-como-fonte-de-verdade-e-retenção-mínima) — diretriz operacional comum para agentes da Lia e projetos consumidores da Bloom Studios.

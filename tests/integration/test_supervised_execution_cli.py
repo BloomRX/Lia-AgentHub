@@ -181,7 +181,13 @@ def test_batch_cli_preserves_order_authorization_and_replay(batch_cli):
     discovery = call("discover")["result"]
     assert set(discovery) == {"capabilities"}
     assert discovery["capabilities"][0]["id"] == "skill.validate"
-    assert call("discoverBatch")["result"] == {"maxItems": 8, "actions": ["submitBatch", "statusBatch"]}
+    assert call("discoverBatch")["result"] == {
+        "maxItems": 8,
+        "actions": ["submitBatch", "statusBatch"],
+        "maxEnvelopeBytes": 524_288,
+        "framingReserveBytes": 1_789,
+        "batchItemMaxBytes": 65_312,
+    }
 
     requests = [submission("first"), submission("second")]
     queued = call("submitBatch", requests=requests)["result"]

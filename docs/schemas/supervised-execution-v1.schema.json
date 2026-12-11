@@ -394,6 +394,18 @@
                         "submitBatch",
                         "statusBatch"
                       ]
+                    },
+                    "maxEnvelopeBytes": {
+                      "type": "integer",
+                      "const": 524288
+                    },
+                    "framingReserveBytes": {
+                      "type": "integer",
+                      "const": 1789
+                    },
+                    "batchItemMaxBytes": {
+                      "type": "integer",
+                      "const": 65312
                     }
                   },
                   "required": [
@@ -505,6 +517,7 @@
                 "code": {
                   "enum": [
                     "invalid-request",
+                    "payload_too_large",
                     "unauthorized",
                     "forbidden",
                     "conflict",
