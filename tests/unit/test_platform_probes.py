@@ -96,19 +96,56 @@ def test_probe_agent_smoke_reports_only_summary(fake_agent, exit_code, output, c
 def test_probe_agent_smoke_kills_timed_out_process(tmp_path, monkeypatch):
     script = tmp_path / "sleep.py"
     script.write_text("import time\ntime.sleep(60)\n", encoding="utf-8")
-    killed = []
-    original_kill = subprocess.Popen.kill
+    launched = []
+    original_popen = subprocess.Popen
 
-    def track_kill(process):
-        killed.append(process)
-        return original_kill(process)
+    def track_popen(*args, **kwargs):
+        process = original_popen(*args, **kwargs)
+        launched.append(process)
+        return process
 
-    monkeypatch.setattr(subprocess.Popen, "kill", track_kill)
+    monkeypatch.setattr(subprocess, "Popen", track_popen)
     result = probe_agent_smoke(sys.executable, [str(script)], timeout_seconds=0.3)
     assert result.timed_out and result.category == "timeout"
     assert result.exit_code is None
     assert result.duration_ms >= 300
-    assert len(killed) == 1 and killed[0].poll() is not None
+    assert launched[0].poll() is not None
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Scripts cmd.exe requerem Windows")
+def test_probe_agent_smoke_kills_child_of_timed_out_cmd(tmp_path):
+    import _winapi
+
+    pid_file = tmp_path / "child.pid"
+    child = tmp_path / "child.py"
+    child.write_text(
+        "import os, sys, time\n"
+        "from pathlib import Path\n"
+        "Path(sys.argv[1]).write_text(str(os.getpid()), encoding='ascii')\n"
+        "time.sleep(60)\n",
+        encoding="ascii",
+    )
+    wrapper = tmp_path / "fake agent.cmd"
+    wrapper.write_text('@"%~1" "%~2" "%~3"\n', encoding="ascii")
+
+    result = probe_agent_smoke(str(wrapper), [sys.executable, str(child), str(pid_file)],
+                               timeout_seconds=3)
+    pid = int(pid_file.read_text(encoding="ascii"))
+    process_terminate = 0x0001  # Direito PROCESS_TERMINATE para limpar o filho em caso de regressão.
+    try:
+        handle = _winapi.OpenProcess(_winapi.SYNCHRONIZE | process_terminate, False, pid)
+    except OSError as exc:
+        assert exc.winerror == 87  # ERROR_INVALID_PARAMETER: PID inexistente.
+    else:
+        try:
+            wait_result = _winapi.WaitForSingleObject(handle, 1000)
+            if wait_result == _winapi.WAIT_TIMEOUT:
+                _winapi.TerminateProcess(handle, 1)
+                _winapi.WaitForSingleObject(handle, 1000)
+            assert wait_result == _winapi.WAIT_OBJECT_0, f"Filho {pid} continuou ativo"
+        finally:
+            _winapi.CloseHandle(handle)
+    assert result.timed_out and result.category == "timeout"
 
 
 def test_probe_agent_smoke_reports_failure_to_launch(tmp_path):

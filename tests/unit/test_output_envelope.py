@@ -91,11 +91,19 @@ def test_crlf_and_sha_are_preserved_independently_of_budget_and_exit_code():
     assert not first["truncated"]
 
 
-def _cli(*args, data=b""):
+def _cli(*args, data=b"", module="lia_agenthub.cli"):
     src = Path(__file__).resolve().parents[2] / "src"
-    return subprocess.run([sys.executable, "-m", "lia_agenthub.cli", "envelope", *args],
+    return subprocess.run([sys.executable, "-m", module, "envelope", *args],
                           env={**os.environ, "PYTHONPATH": str(src)}, input=data,
                           capture_output=True, timeout=30)
+
+
+def test_main_dispatches_envelope():
+    result = _cli("--json", data=b"WARNING: dispatch\n", module="lia_agenthub")
+
+    assert result.returncode == 0, result.stderr
+    assert result.stderr == b""
+    assert json.loads(result.stdout)["body"] == "1: WARNING: dispatch"
 
 
 def test_cli_file_json_and_keep_preserve_invalid_utf8(tmp_path):

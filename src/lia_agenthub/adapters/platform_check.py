@@ -10,6 +10,7 @@ import os
 import platform
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -236,19 +237,120 @@ def _agent_smoke_command(executable: str, arguments: Sequence[str]) -> str | lis
     return command
 
 
+def _kill_windows_descendants(root_pid: int) -> None:
+    """Encerra descendentes locais quando o taskkill está indisponível."""
+    import _winapi
+    from contextlib import ExitStack
+    from ctypes import POINTER, Structure, WinDLL, byref, c_size_t, c_void_p, sizeof
+    from ctypes.wintypes import BOOL, DWORD, FILETIME, HANDLE, LONG, MAX_PATH, WCHAR
+
+    class ProcessEntry(Structure):
+        _fields_ = [("dwSize", DWORD), ("cntUsage", DWORD), ("th32ProcessID", DWORD),
+                    ("th32DefaultHeapID", c_size_t), ("th32ModuleID", DWORD),
+                    ("cntThreads", DWORD), ("th32ParentProcessID", DWORD),
+                    ("pcPriClassBase", LONG), ("dwFlags", DWORD), ("szExeFile", WCHAR * MAX_PATH)]
+
+    kernel = WinDLL("kernel32", use_last_error=True)
+    snapshot_processes = kernel.CreateToolhelp32Snapshot
+    snapshot_processes.argtypes = (DWORD, DWORD)
+    snapshot_processes.restype = HANDLE
+    first, next_entry = kernel.Process32FirstW, kernel.Process32NextW
+    for read_entry in (first, next_entry):
+        read_entry.argtypes = (HANDLE, POINTER(ProcessEntry))
+        read_entry.restype = BOOL
+
+    process_times = kernel.GetProcessTimes
+    filetime_pointer = POINTER(FILETIME)
+    process_times.argtypes = (HANDLE, filetime_pointer, filetime_pointer,
+                              filetime_pointer, filetime_pointer)
+    process_times.restype = BOOL
+
+    def created_at(handle: int) -> int | None:
+        created, exited, kernel_time, user_time = (FILETIME() for _ in range(4))
+        if process_times(handle, byref(created), byref(exited), byref(kernel_time), byref(user_time)):
+            return (created.dwHighDateTime << 32) | created.dwLowDateTime
+        return None
+
+    snapshot = snapshot_processes(0x00000002, 0)  # TH32CS_SNAPPROCESS
+    if snapshot == c_void_p(-1).value:  # INVALID_HANDLE_VALUE
+        return
+
+    children: dict[int, list[int]] = {}
+    entry = ProcessEntry(dwSize=sizeof(ProcessEntry))
+    try:
+        found = first(snapshot, byref(entry))
+        while found:
+            children.setdefault(entry.th32ParentProcessID, []).append(entry.th32ProcessID)
+            found = next_entry(snapshot, byref(entry))
+    finally:
+        _winapi.CloseHandle(snapshot)
+
+    query = 0x1000  # PROCESS_QUERY_LIMITED_INFORMATION
+    terminate = 0x0001  # PROCESS_TERMINATE
+    with ExitStack() as handles:
+        try:
+            root = _winapi.OpenProcess(query, False, root_pid)
+        except OSError:
+            return
+        handles.callback(_winapi.CloseHandle, root)
+        root_created = created_at(root)
+        if root_created is None:
+            return
+
+        tree = [(root_pid, root, root_created)]
+        seen = {root_pid}
+        for parent, _, parent_created in tree:
+            for pid in children.get(parent, ()):
+                if pid in seen:
+                    continue
+                seen.add(pid)
+                try:
+                    handle = _winapi.OpenProcess(query | terminate, False, pid)
+                except OSError:
+                    continue
+                handles.callback(_winapi.CloseHandle, handle)
+                created = created_at(handle)
+                # Um órfão mais antigo pode referenciar um PID reutilizado.
+                if created is not None and created >= parent_created:
+                    tree.append((pid, handle, created))
+        for _, handle, _ in reversed(tree[1:]):
+            try:
+                _winapi.TerminateProcess(handle, 1)
+            except OSError:
+                continue
+
+
 def _capture_agent_smoke(command: str | list[str], timeout_seconds: float) -> tuple[int, bytes]:
+    windows = os.name == "nt"
     process = subprocess.Popen(
         command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        start_new_session=not windows,
     )
     try:
         stdout, stderr = process.communicate(timeout=timeout_seconds)
     except BaseException:
-        process.kill()
+        if windows:
+            taskkill = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"),
+                                    "System32", "taskkill.exe")
+            try:
+                subprocess.run(
+                    [taskkill, "/T", "/F", "/PID", str(process.pid)],
+                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    creationflags=subprocess.CREATE_NO_WINDOW, timeout=5, check=True,
+                )
+            except (OSError, subprocess.SubprocessError):
+                _kill_windows_descendants(process.pid)
+                process.kill()
+        else:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
         process.wait()
         # No Windows os leitores fecham os pipes no EOF. Esperar por eles aqui
-        # pode prender o timeout se um filho do executável herdou os pipes.
-        if os.name != "nt":
+        # pode prender o timeout se algum descendente sobreviveu ao encerramento.
+        if not windows:
             process.stdout.close()
             process.stderr.close()
         raise
