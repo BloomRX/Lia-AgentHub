@@ -56,8 +56,7 @@ def test_classes_usadas_no_js_tem_regra_css():
 
 
 def test_row_com_hidden_fica_escondida():
-    css = Path("src/lia_agenthub/resources/static/app.css").read_text(encoding="utf-8")
-    assert re.search(r"\.row\[hidden\]\s*\{\s*display:\s*none", css)
+    assert re.search(r"\.row\[hidden\]\s*\{\s*display:\s*none", read("app.css"))
 
 
 def test_cartao_clicavel_define_cor_do_texto():
