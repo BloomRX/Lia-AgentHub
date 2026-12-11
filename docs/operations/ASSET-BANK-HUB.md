@@ -25,7 +25,7 @@ A concessão dura de 1 a 3.600 segundos. Cada permissão é checada individualme
 
 ## Configuração do host
 
-O operador define `<config>/asset-bank.json`. Pode selecionar outro arquivo com `assets --config ARQUIVO call` ou selecionar o checkout com `assets --forge-dir DIRETÓRIO call`. Configure caminhos absolutos para o checkout, o projeto, a base SQLite do Resource Catalog e o cache do Forge. O host controla o comando fixo, o ambiente e o acesso ao arquivo e ao banco. O consumidor fornece apenas o JSON por stdin. A CLI local usa as permissões do sistema operacional do host.
+O operador define `<home>/config/asset-bank.json`. Configure caminhos absolutos para o checkout, o projeto, a base SQLite do Resource Catalog e o cache do Forge.
 
 ```json
 {
@@ -67,6 +67,12 @@ Mesmo com uma concessão ativa, o Forge recebe somente o escopo exigido pela ope
 
 A resposta preserva campos públicos previstos em contrato, como `ref`, `sha256`, `state`, `licenseStatus` e `bytes`, e remove valores com caminhos absolutos locais. Se a resposta projetada exceder o teto, `truncated:true` sinaliza o recorte e `omitted` conta os itens de lista, campos ou grupos omitidos. Uma página recortada perde `next`. Repita a consulta com limite menor para recuperar a página. Se o próprio stdout ultrapassar o teto, o Hub interrompe a leitura no primeiro byte excedente e devolve `forge_response_too_large` com `truncated:true` e `bytesRead`. Quando isso ocorrer em uma mutação, consulte o estado antes de repetir a operação.
 
-O arquivo rotativo `<logs>/asset-bank.log` registra uma linha por chamada com consumidor identificado, operação, permissão exigida, decisão de admissão, código e duração. O registro exclui tokens e o pedido original.
+O arquivo rotativo `<logs>/asset-bank.log` registra uma linha por chamada recebida pelo gateway, com consumidor identificado, operação, permissão exigida, decisão de admissão, código e duração. O registro exclui tokens e o pedido original.
 
 O schema descreve os envelopes do Hub e o contrato do Forge descreve os campos públicos de cada operação. A referência do Forge consultada em 2026-12-11 foi `origin/main` em `1e092e74a8f2b026f90cd4ba9c7eefdb41518362`, código e documentação sob MIT. Licenças de assets vêm da proveniência de cada item. [Schema do Hub](../schemas/assets-hub-v1.schema.json) · [Contrato e licença do Forge](https://github.com/BloomRX/Lia-Forge/tree/1e092e74a8f2b026f90cd4ba9c7eefdb41518362/docs)
+
+## Limites
+
+`assets call` rejeita `--config` e `--forge-dir` com `config_override_not_allowed` e código de saída 1, antes de ler a configuração ou iniciar o Node.
+
+A fronteira de segurança depende do host mediador (Studio, Alethe ou o próprio Hub) executar `assets call` com o home e a configuração do operador. O host controla o comando, o ambiente e o acesso ao arquivo de configuração e ao banco de concessões. O consumidor fornece apenas o JSON por stdin. `--home` e as variáveis de ambiente ficam sob controle de quem inicia a CLI, que roda com as permissões de sistema desse processo. Se um agente iniciar a CLI diretamente com outro home, a consulta fica restrita às concessões daquele home. O token do consumidor e as concessões correspondentes pertencem à autoridade do home do operador e estão ausentes no home alternativo.

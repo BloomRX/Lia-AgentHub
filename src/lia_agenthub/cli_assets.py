@@ -1,9 +1,9 @@
 """Operator and consumer commands for the local Asset Bank gateway."""
 from __future__ import annotations
 
+import argparse
 import sqlite3
 import sys
-from pathlib import Path
 
 from .adapters.asset_bank_gateway import (
     MAX_REQUEST_BYTES, AssetAuthority, AssetGateway, AssetsError, ForgeConfig, compact, decode,
@@ -14,11 +14,13 @@ from .adapters.supervised_execution import ExecutionError
 
 def _assets_parser(sub):
     command = sub.add_parser("assets", help="consulta e recuperação supervisionadas de assets")
-    command.add_argument("--config", type=Path, help="arquivo de configuração do operador")
-    command.add_argument("--forge-dir", type=Path, help="diretório local do Forge selecionado pelo operador")
     actions = command.add_subparsers(dest="assets_cmd", required=True)
     call = actions.add_parser("call", help="lê uma chamada do consumidor pelo stdin")
     call.add_argument("--compact", action="store_true", help="compatibilidade, a saída sempre é compacta")
+    # Recognize the retired options in both positions to return a JSON error.
+    for parser in (command, call):
+        parser.add_argument("--config", "--forge-dir", dest="config_override", nargs="?",
+                            const=True, default=argparse.SUPPRESS, help=argparse.SUPPRESS)
     grant = actions.add_parser("grant", help="operador: concede escopos ao consumidor")
     grant.add_argument("consumer")
     grant.add_argument("--scope", required=True)
@@ -40,13 +42,16 @@ def _read_request():
 
 
 def cmd_assets(args):
+    if hasattr(args, "config_override"):
+        print(compact({"ok": False, "error": {"code": "config_override_not_allowed"}}))
+        return 1
+
     locations = resolve_locations(args.home)
     authority = AssetAuthority(locations.home / "SupervisedExecution")
     try:
         if args.assets_cmd == "call":
             def load_config():
-                return ForgeConfig.load(args.config or locations.config / "asset-bank.json",
-                                        required=args.config is not None, forge_dir=args.forge_dir)
+                return ForgeConfig.load(locations.home / "config" / "asset-bank.json")
 
             reply = AssetGateway(authority, locations.logs, load_config).call(_read_request)
         else:

@@ -167,7 +167,7 @@ class ForgeConfig:
     max_resposta_bytes: int = DEFAULT_RESPONSE_BYTES
 
     @classmethod
-    def load(cls, path: Path, *, required=False, forge_dir=None):
+    def load(cls, path: Path):
         try:
             with path.open("rb") as file:
                 raw = file.read(MAX_REQUEST_BYTES + 1)
@@ -175,8 +175,6 @@ class ForgeConfig:
                 raise ValueError
             data = decode(raw)
         except FileNotFoundError:
-            if required:
-                raise AssetsError("config_invalid") from None
             data = {}
         except (OSError, ValueError, RecursionError):
             raise AssetsError("config_invalid") from None
@@ -198,7 +196,7 @@ class ForgeConfig:
             return item
 
         paths = {
-            "forge_dir": Path(forge_dir or value("forge_dir", os.environ.get("LIA_FORGE_DIR"))),
+            "forge_dir": Path(value("forge_dir", os.environ.get("LIA_FORGE_DIR"))),
             "catalog": Path(value("catalog", os.environ.get("LIA_RESOURCE_CATALOG"))),
             "project_root": Path(value("project_root")),
             "forge_home": Path(value("forge_home")),

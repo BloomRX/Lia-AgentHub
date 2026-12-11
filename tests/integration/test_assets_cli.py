@@ -63,6 +63,22 @@ def test_assets_dispatch_operator_commands_and_strict_json(tmp_path, monkeypatch
     assert _json_line(audit.read_text())["code"] == "invalid-request"
 
 
+@pytest.mark.parametrize("flag", ["--config", "--forge-dir"])
+def test_assets_call_rejects_config_override(tmp_path, monkeypatch, capsys, flag):
+    def unexpected_io(*args, **kwargs):
+        pytest.fail("a recusa tentou ler a configuração ou iniciar um processo")
+
+    monkeypatch.setattr(asset_bank_gateway.ForgeConfig, "load", unexpected_io)
+    monkeypatch.setattr(asset_bank_gateway.subprocess, "Popen", unexpected_io)
+    path = str(tmp_path / "override")
+    for args in ([flag, path, "call"], ["call", flag, path],
+                 [f"{flag}={path}", "call"], ["call", f"{flag}={path}"], ["call", flag]):
+        assert main(["--home", str(tmp_path), "assets", *args]) == 1
+        output = capsys.readouterr()
+        assert not output.err
+        assert _json_line(output.out) == {"ok": False, "error": {"code": "config_override_not_allowed"}}
+
+
 @pytest.mark.windows_only
 @pytest.mark.skipif(os.name != "nt", reason="Forge real no Windows")
 def test_real_forge_local_query_and_defensive_denials(tmp_path, monkeypatch, capsys):
@@ -82,9 +98,10 @@ def test_real_forge_local_query_and_defensive_denials(tmp_path, monkeypatch, cap
     (inputs / "rocha.png").write_bytes(base64.b64decode(
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO"
         "+XHioAAAAASUVORK5CYII="))
-    config = tmp_path / "operator.json"
-    config.write_text(json.dumps({"node": node, "catalog": str(catalog),
-                                  "project_root": str(project), "forge_home": str(bank)}))
+    config = hub / "config" / "asset-bank.json"
+    config.parent.mkdir(parents=True)
+    config.write_text(json.dumps({"forge_dir": str(forge), "node": node, "catalog": str(catalog),
+                                  "project_root": str(project), "forge_home": str(bank)}), encoding="utf-8")
     operator, token = _credentials(hub)
     assert _run_cli(hub, ["assets", "grant", "fixture", "--scope", "query", "--ttl", "60"], operator)[0] == 0
 
@@ -103,7 +120,7 @@ def test_real_forge_local_query_and_defensive_denials(tmp_path, monkeypatch, cap
     def request(op, req):
         return {"schemaVersion": 1, "token": token, "op": op, "req": req}
 
-    args = ["assets", "--forge-dir", str(forge), "--config", str(config), "call", "--compact"]
+    args = ["assets", "call", "--compact"]
     code, search = _run_cli(hub, args, request("search", {"filters": {"provider": "forge-local"}}))
     assert code == 0, search
     ref = search["result"]["items"][0]["ref"]
