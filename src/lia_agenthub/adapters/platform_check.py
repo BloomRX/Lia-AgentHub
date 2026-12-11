@@ -237,12 +237,39 @@ def _agent_smoke_command(executable: str, arguments: Sequence[str]) -> str | lis
     return command
 
 
-def _kill_windows_descendants(root_pid: int) -> None:
-    """Encerra descendentes locais quando o taskkill está indisponível."""
+@dataclass(frozen=True)
+class ConsoleProbeResult:
+    available: bool
+    processes: int | None = None
+    openconsole: int | None = None
+    openconsole_dcom: int | None = None
+    openconsole_sem_cliente: int | None = None
+    conhost: int | None = None
+    conhost_orfao: int | None = None
+    processos_consultados: int | None = None
+    processos_sem_consulta: int | None = None
+    suspeitos: int | None = None
+    ram_livre_gb: float | None = None
+    limite: int = 20
+    acima_do_limite: bool | None = None
+    reason: str = ""
+
+
+@dataclass(frozen=True)
+class _WindowsProcess:
+    pid: int
+    parent_pid: int
+    name: str
+
+
+_PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+
+
+def _windows_process_snapshot(kernel) -> list[_WindowsProcess]:
     import _winapi
-    from contextlib import ExitStack
-    from ctypes import POINTER, Structure, WinDLL, byref, c_size_t, c_void_p, sizeof
-    from ctypes.wintypes import BOOL, DWORD, FILETIME, HANDLE, LONG, MAX_PATH, WCHAR
+    from ctypes import (POINTER, Structure, WinError, byref, c_size_t, c_void_p,
+                        get_last_error, sizeof)
+    from ctypes.wintypes import BOOL, DWORD, HANDLE, LONG, MAX_PATH, WCHAR
 
     class ProcessEntry(Structure):
         _fields_ = [("dwSize", DWORD), ("cntUsage", DWORD), ("th32ProcessID", DWORD),
@@ -250,7 +277,6 @@ def _kill_windows_descendants(root_pid: int) -> None:
                     ("cntThreads", DWORD), ("th32ParentProcessID", DWORD),
                     ("pcPriClassBase", LONG), ("dwFlags", DWORD), ("szExeFile", WCHAR * MAX_PATH)]
 
-    kernel = WinDLL("kernel32", use_last_error=True)
     snapshot_processes = kernel.CreateToolhelp32Snapshot
     snapshot_processes.argtypes = (DWORD, DWORD)
     snapshot_processes.restype = HANDLE
@@ -258,6 +284,31 @@ def _kill_windows_descendants(root_pid: int) -> None:
     for read_entry in (first, next_entry):
         read_entry.argtypes = (HANDLE, POINTER(ProcessEntry))
         read_entry.restype = BOOL
+
+    snapshot = snapshot_processes(0x00000002, 0)  # TH32CS_SNAPPROCESS
+    if snapshot == c_void_p(-1).value:  # INVALID_HANDLE_VALUE
+        raise OSError(f"CreateToolhelp32Snapshot: {WinError(get_last_error())}")
+
+    processes = []
+    entry = ProcessEntry(dwSize=sizeof(ProcessEntry))
+    try:
+        if not first(snapshot, byref(entry)):
+            raise OSError(f"Process32FirstW: {WinError(get_last_error())}")
+        while True:
+            processes.append(_WindowsProcess(entry.th32ProcessID, entry.th32ParentProcessID,
+                                             entry.szExeFile.lower()))
+            if not next_entry(snapshot, byref(entry)):
+                error = get_last_error()
+                if error != 18:  # ERROR_NO_MORE_FILES
+                    raise OSError(f"Process32NextW: {WinError(error)}")
+                return processes
+    finally:
+        _winapi.CloseHandle(snapshot)
+
+
+def _windows_creation_time_reader(kernel):
+    from ctypes import POINTER, byref
+    from ctypes.wintypes import BOOL, FILETIME, HANDLE
 
     process_times = kernel.GetProcessTimes
     filetime_pointer = POINTER(FILETIME)
@@ -271,21 +322,144 @@ def _kill_windows_descendants(root_pid: int) -> None:
             return (created.dwHighDateTime << 32) | created.dwLowDateTime
         return None
 
-    snapshot = snapshot_processes(0x00000002, 0)  # TH32CS_SNAPPROCESS
-    if snapshot == c_void_p(-1).value:  # INVALID_HANDLE_VALUE
+    return created_at
+
+
+def _windows_console_snapshot() -> tuple[list[_WindowsProcess], dict[int, int], set[int], int]:
+    import _winapi
+    from ctypes import POINTER, WinDLL, byref, c_size_t, c_void_p, sizeof
+    from ctypes.wintypes import HANDLE, LONG, ULONG
+
+    kernel = WinDLL("kernel32", use_last_error=True)
+    processes = _windows_process_snapshot(kernel)
+    created_at = _windows_creation_time_reader(kernel)
+    query_info = WinDLL("ntdll").NtQueryInformationProcess
+    query_info.argtypes = (HANDLE, ULONG, c_void_p, ULONG, POINTER(ULONG))
+    query_info.restype = LONG  # NTSTATUS
+
+    creation_times = {}
+    hosts_with_clients = set()
+    queried = 0
+    for process in processes:
+        if process.pid == 0:  # Processo ocioso do sistema.
+            continue
+        try:
+            handle = _winapi.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, process.pid)
+        except OSError:
+            continue
+        try:
+            if (created := created_at(handle)) is not None:
+                creation_times[process.pid] = created
+            host = c_size_t()  # ULONG_PTR
+            if query_info(handle, 49, byref(host), sizeof(host), None) >= 0:
+                queried += 1
+                host_pid = host.value & ~3  # ProcessConsoleHostProcess traz flags nos 2 bits baixos.
+                if host_pid:
+                    hosts_with_clients.add(host_pid)
+        finally:
+            _winapi.CloseHandle(handle)
+    return processes, creation_times, hosts_with_clients, queried
+
+
+def _windows_dcomlaunch_pid() -> int | None:
+    sc = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "sc.exe")
+    try:
+        result = subprocess.run(
+            [sc, "queryex", "DcomLaunch"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW, check=True, timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    match = re.search(rb"^[ \t]*PID[ \t]*:[ \t]*([0-9]+)[ \t\r]*$", result.stdout, re.MULTILINE)
+    return (int(match[1]) or None) if match else None
+
+
+def _windows_free_ram_gb() -> float:
+    from ctypes import (POINTER, Structure, WinDLL, WinError, byref, c_ulonglong,
+                        get_last_error, sizeof)
+    from ctypes.wintypes import BOOL, DWORD
+
+    class MemoryStatus(Structure):
+        _fields_ = [("dwLength", DWORD), ("dwMemoryLoad", DWORD),
+                    ("ullTotalPhys", c_ulonglong), ("ullAvailPhys", c_ulonglong),
+                    ("ullTotalPageFile", c_ulonglong), ("ullAvailPageFile", c_ulonglong),
+                    ("ullTotalVirtual", c_ulonglong), ("ullAvailVirtual", c_ulonglong),
+                    ("ullAvailExtendedVirtual", c_ulonglong)]
+
+    memory_status = WinDLL("kernel32", use_last_error=True).GlobalMemoryStatusEx
+    memory_status.argtypes = (POINTER(MemoryStatus),)
+    memory_status.restype = BOOL
+    memory = MemoryStatus(dwLength=sizeof(MemoryStatus))
+    if not memory_status(byref(memory)):
+        raise OSError(f"GlobalMemoryStatusEx: {WinError(get_last_error())}")
+    return memory.ullAvailPhys / (1024 ** 3)
+
+
+def probe_consoles(limit: int = 20) -> ConsoleProbeResult:
+    """Conta hosts de console pelo snapshot e pelos vínculos de clientes consultáveis."""
+    if sys.platform != "win32":
+        return ConsoleProbeResult(False, limite=limit, reason="Sonda disponível somente no Windows.")
+    try:
+        processes, creation_times, hosts_with_clients, queried = _windows_console_snapshot()
+        free_ram = _windows_free_ram_gb()
+    except OSError as exc:
+        return ConsoleProbeResult(False, limite=limit, reason=str(exc))
+    dcom_pid = _windows_dcomlaunch_pid()
+
+    def parent_pid_reused(process: _WindowsProcess) -> bool:
+        parent_created = creation_times.get(process.parent_pid)
+        child_created = creation_times.get(process.pid)
+        return (parent_created is not None and child_created is not None
+                and parent_created > child_created)
+
+    pids = {process.pid for process in processes}
+    parents = {process.parent_pid for process in processes if not parent_pid_reused(process)}
+    openconsoles = [process for process in processes if process.name == "openconsole.exe"]
+    conhosts = [process for process in processes if process.name == "conhost.exe"]
+    without_client = sum(process.pid not in hosts_with_clients and process.pid not in parents
+                         for process in openconsoles)
+    orphans = sum(process.pid not in hosts_with_clients
+                  and (process.parent_pid not in pids or parent_pid_reused(process))
+                  for process in conhosts)
+    unqueried = len(pids - {0}) - queried
+    suspects = without_client + orphans
+    exceeds = suspects > limit
+    return ConsoleProbeResult(
+        available=True,
+        processes=len(processes),
+        openconsole=len(openconsoles),
+        openconsole_dcom=(sum(process.parent_pid == dcom_pid for process in openconsoles)
+                          if dcom_pid is not None else None),
+        openconsole_sem_cliente=without_client if not unqueried or without_client == 0 else None,
+        conhost=len(conhosts),
+        conhost_orfao=orphans if not unqueried or orphans == 0 else None,
+        processos_consultados=queried,
+        processos_sem_consulta=unqueried,
+        suspeitos=suspects,
+        ram_livre_gb=free_ram,
+        limite=limit,
+        acima_do_limite=exceeds if not unqueried or not exceeds else None,
+    )
+
+
+def _kill_windows_descendants(root_pid: int) -> None:
+    """Encerra descendentes locais quando o taskkill está indisponível."""
+    import _winapi
+    from contextlib import ExitStack
+    from ctypes import WinDLL
+
+    kernel = WinDLL("kernel32", use_last_error=True)
+    try:
+        processes = _windows_process_snapshot(kernel)
+    except OSError:
         return
 
     children: dict[int, list[int]] = {}
-    entry = ProcessEntry(dwSize=sizeof(ProcessEntry))
-    try:
-        found = first(snapshot, byref(entry))
-        while found:
-            children.setdefault(entry.th32ParentProcessID, []).append(entry.th32ProcessID)
-            found = next_entry(snapshot, byref(entry))
-    finally:
-        _winapi.CloseHandle(snapshot)
+    for process in processes:
+        children.setdefault(process.parent_pid, []).append(process.pid)
 
-    query = 0x1000  # PROCESS_QUERY_LIMITED_INFORMATION
+    created_at = _windows_creation_time_reader(kernel)
+    query = _PROCESS_QUERY_LIMITED_INFORMATION
     terminate = 0x0001  # PROCESS_TERMINATE
     with ExitStack() as handles:
         try:

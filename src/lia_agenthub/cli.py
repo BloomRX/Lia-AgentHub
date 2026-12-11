@@ -42,11 +42,21 @@ def _hub(args) -> AgentHub:
 
 
 # --------------------------------------------------------------------------
+def _parse_console_limit(value: str) -> int:
+    try:
+        limit = int(value)
+    except ValueError:
+        limit = -1
+    if limit < 0:
+        raise argparse.ArgumentTypeError("informe um número inteiro não negativo.")
+    return limit
+
+
 def cmd_diagnostico(args) -> int:
     from dataclasses import asdict
 
     from .adapters.platform_check import (
-        probe_agent_smoke, probe_env_presence, probe_local_ports,
+        probe_agent_smoke, probe_consoles, probe_env_presence, probe_local_ports,
     )
     from .adapters.paths_resolver import resolve_locations
 
@@ -72,10 +82,21 @@ def cmd_diagnostico(args) -> int:
         probes["env"] = probe_env_presence(args.env)
     if args.agent_smoke:
         probes["agent_smoke"] = asdict(probe_agent_smoke(args.agent_smoke, args.agent_args[1:]))
+    consoles = probe_consoles(args.limite_consoles) if args.consoles else None
+    if consoles is not None:
+        probes["consoles"] = asdict(consoles)
+        if consoles.available:
+            del probes["consoles"]["reason"]
+    status = 0
+    if consoles is not None:
+        if consoles.acima_do_limite is True:
+            status = 1
+        elif consoles.available and consoles.acima_do_limite is None:
+            status = 2
     if probes:
         if args.json:
             _json(probes)
-            return 0
+            return status
         for port, opened in probes.get("ports", {}).items():
             print(f"TCP 127.0.0.1:{port} {'aberta' if opened else 'fechada'}")
         for name, present in probes.get("env", {}).items():
@@ -85,7 +106,23 @@ def cmd_diagnostico(args) -> int:
             exit_code = smoke["exit_code"] if smoke["exit_code"] is not None else "indisponível"
             print(f"Smoke de subagente [{smoke['category']}] {smoke['label']} "
                   f"(código de saída {exit_code}, timeout {timeout}, {smoke['duration_ms']:.1f} ms)")
-        return 0
+        if consoles is not None:
+            if consoles.available:
+                dcom = consoles.openconsole_dcom if consoles.openconsole_dcom is not None else "indisponível"
+                above_limit = {True: "sim", False: "não", None: "indeterminado"}[consoles.acima_do_limite]
+                without_client = (consoles.openconsole_sem_cliente if consoles.openconsole_sem_cliente is not None
+                                  else "indeterminado")
+                orphans = consoles.conhost_orfao if consoles.conhost_orfao is not None else "indeterminado"
+                print(f"Consoles | processos {consoles.processes} | OpenConsole {consoles.openconsole} "
+                      f"(DcomLaunch {dcom}, sem cliente {without_client}) | "
+                      f"conhost {consoles.conhost} (órfãos {orphans}) | "
+                      f"consultados {consoles.processos_consultados} | sem consulta {consoles.processos_sem_consulta} | "
+                      f"suspeitos {consoles.suspeitos} | RAM livre {consoles.ram_livre_gb:.2f} GiB | "
+                      f"limite {consoles.limite} "
+                      f"(excedido {above_limit})")
+            else:
+                print(f"Consoles indisponível. {consoles.reason}")
+        return status
 
     locs = resolve_locations(Path(args.home) if args.home else None)
     print("Caminhos resolvidos (fonte da verdade: arquivos em disco)")
@@ -592,6 +629,10 @@ def build_parser(prog: str = "lia-agenthub") -> argparse.ArgumentParser:
                    help="verifica a presença da variável no ambiente do processo (repetível)")
     p.add_argument("--agent-smoke", metavar="EXE",
                    help="executa um smoke de subagente que pode consumir cota (argumentos após --)")
+    p.add_argument("--consoles", action="store_true",
+                   help="conta hosts de console sem clientes e mede a RAM livre no Windows")
+    p.add_argument("--limite-consoles", metavar="N", type=_parse_console_limit, default=20,
+                   help="limite não negativo (padrão 20); código 2 se a cobertura não permitir confirmar o excesso")
     p.add_argument("agent_args", nargs=argparse.REMAINDER, help=argparse.SUPPRESS)
     p.set_defaults(func=cmd_diagnostico)
 
