@@ -8,9 +8,13 @@ from __future__ import annotations
 
 import os
 import platform
+import re
 import shutil
+import socket
 import subprocess
 import sys
+import time
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
 # Chaves do registro onde o runtime Evergreen se registra (por-máquina e por-usuário).
@@ -150,6 +154,130 @@ def explain_launch(use_browser: bool) -> str:
     if wv2.available:
         return f"Janela integrada (WebView2 {wv2.version})."
     return wv2.how_to_fix
+
+
+def probe_local_ports(ports: Iterable[int]) -> dict[int, bool]:
+    """Verifica se cada porta aceita uma conexão TCP em 127.0.0.1."""
+    results = {}
+    for port in ports:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as client:
+            client.settimeout(0.2)
+            results[port] = client.connect_ex(("127.0.0.1", port)) == 0
+    return results
+
+
+def probe_env_presence(names: Iterable[str]) -> dict[str, bool]:
+    """Consulta apenas as chaves do ambiente do processo."""
+    keys = set(os.environ)
+    if os.name == "nt":
+        return {name: name.upper() in keys for name in names}
+    return {name: name in keys for name in names}
+
+
+# A ordem segue Classify-ProbeFailure do experimento AgentToLia.
+_PROBE_FAILURE_RULES = (
+    ("401|unauthorized|authentication|invalid api key",
+     "authentication", "Autenticação rejeitada"),
+    ("402|insufficient credits|quota exceeded|billing|payment required",
+     "quota", "Cota ou crédito insuficiente ou limite de cobrança"),
+    ("429|rate.?limit|too many requests",
+     "rate_limit", "Limite de requisições do provedor"),
+    ("ECONNREFUSED|connection refused|connectex|failed to connect|could not connect",
+     "connection_refused", "Endpoint recusou ou não aceitou conexão"),
+    ("ENOTFOUND|EAI_AGAIN|name resolution|DNS",
+     "dns", "Falha de resolução DNS"),
+    ("404|model.{0,30}(not found|unavailable)|unknown model|no available channel",
+     "model_unavailable", "Modelo ou rota não encontrado ou indisponível"),
+    ("agent.{0,30}(not found|unknown|disabled|not available)|subagent.{0,30}(not found|unavailable)",
+     "subagent_unavailable", "Subagente não reconhecido ou indisponível no modelo ou roteador"),
+    ("400|bad request|invalid request|unsupported.*tool|tool.?use.{0,30}(not supported|unsupported)",
+     "tool_protocol", "Modelo ou roteador pode não suportar o protocolo de ferramentas"),
+    ("unknown option|unrecognized option|invalid option|unknown argument|invalid tool|tools.{0,30}(invalid|unknown)",
+     "cli_argument", "Argumento ou ferramenta CLI não reconhecido"),
+    ("502|503|504|upstream|provider error|server error",
+     "provider_error", "Erro temporário no gateway ou provedor"),
+)
+
+
+def classify_probe_failure(output: str) -> tuple[str, str]:
+    """Retorna somente o código e o rótulo da primeira categoria aplicável."""
+    for pattern, code, label in _PROBE_FAILURE_RULES:
+        if re.search(pattern, output, re.IGNORECASE):
+            return code, label
+    if not output.strip():
+        return "empty_output", "Processo não retornou diagnóstico textual"
+    return "unclassified", "Erro não classificado"
+
+
+@dataclass(frozen=True)
+class AgentSmokeResult:
+    exit_code: int | None
+    timed_out: bool
+    duration_ms: float
+    category: str
+    label: str
+
+
+def _agent_smoke_command(executable: str, arguments: Sequence[str]) -> str | list[str]:
+    command = [executable, *arguments]
+    if os.name != "nt":
+        return command
+    extension = os.path.splitext(executable)[1].lower()
+    if extension == ".ps1":
+        return ["powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive",
+                "-File", *command]
+    if extension in (".cmd", ".bat"):
+        # cmd.exe expande % mesmo entre aspas e não usa o escape de aspas do CRT.
+        if any(re.search('["%\r\n\0]', arg) for arg in command):
+            raise ValueError("Argumento incompatível com cmd.exe")
+        comspec = os.environ.get("ComSpec") or "cmd.exe"
+        quoted = " ".join(f'"{arg}"' for arg in command)
+        return f'{subprocess.list2cmdline([comspec])} /d /v:off /s /c "{quoted}"'
+    return command
+
+
+def _capture_agent_smoke(command: str | list[str], timeout_seconds: float) -> tuple[int, bytes]:
+    process = subprocess.Popen(
+        command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    try:
+        stdout, stderr = process.communicate(timeout=timeout_seconds)
+    except BaseException:
+        process.kill()
+        process.wait()
+        # No Windows os leitores fecham os pipes no EOF. Esperar por eles aqui
+        # pode prender o timeout se um filho do executável herdou os pipes.
+        if os.name != "nt":
+            process.stdout.close()
+            process.stderr.close()
+        raise
+    return process.returncode, b"\n".join((stdout, stderr))
+
+
+def probe_agent_smoke(executable: str, arguments: Sequence[str], *,
+                      timeout_seconds: float = 90) -> AgentSmokeResult:
+    """Executa somente o comando solicitado e resume a saída em memória."""
+    started = time.perf_counter()
+    exit_code = None
+    timed_out = False
+    try:
+        command = _agent_smoke_command(executable, arguments)
+        exit_code, output = _capture_agent_smoke(command, timeout_seconds)
+    except subprocess.TimeoutExpired:
+        timed_out = True
+        code, label = "timeout", "Tempo limite excedido"
+    except OSError:
+        code, label = "launch_error", "Falha ao iniciar o executável"
+    except ValueError:
+        code, label = "invalid_arguments", "Argumentos incompatíveis com o executável"
+    else:
+        if exit_code == 0:
+            code, label = "success", "Processo concluído com sucesso"
+        else:
+            code, label = classify_probe_failure(output.decode("utf-8", errors="replace"))
+    return AgentSmokeResult(exit_code, timed_out, (time.perf_counter() - started) * 1000,
+                            code, label)
 
 
 # ---------------------------------------------------------------------------

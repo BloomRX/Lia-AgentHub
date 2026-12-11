@@ -43,7 +43,50 @@ def _hub(args) -> AgentHub:
 
 # --------------------------------------------------------------------------
 def cmd_diagnostico(args) -> int:
+    from dataclasses import asdict
+
+    from .adapters.platform_check import (
+        probe_agent_smoke, probe_env_presence, probe_local_ports,
+    )
     from .adapters.paths_resolver import resolve_locations
+
+    if args.agent_args and (not args.agent_smoke or args.agent_args[0] != "--"):
+        return _erro("use --agent-smoke EXE -- antes dos argumentos do executável")
+    if args.agent_smoke == "":
+        return _erro("--agent-smoke exige um executável")
+    if any(not name or "=" in name or "\0" in name for name in args.env):
+        return _erro("--env exige somente o nome da variável")
+    ports = []
+    if args.ports is not None:
+        try:
+            ports = [int(port) for port in args.ports.split(",")]
+        except ValueError:
+            return _erro("--ports exige uma lista de portas de 1 a 65535 separadas por vírgula")
+        if not all(1 <= port <= 65535 for port in ports):
+            return _erro("--ports exige portas de 1 a 65535")
+
+    probes = {}
+    if ports:
+        probes["ports"] = probe_local_ports(ports)
+    if args.env:
+        probes["env"] = probe_env_presence(args.env)
+    if args.agent_smoke:
+        probes["agent_smoke"] = asdict(probe_agent_smoke(args.agent_smoke, args.agent_args[1:]))
+    if probes:
+        if args.json:
+            _json(probes)
+            return 0
+        for port, opened in probes.get("ports", {}).items():
+            print(f"TCP 127.0.0.1:{port} {'aberta' if opened else 'fechada'}")
+        for name, present in probes.get("env", {}).items():
+            print(f"{name} {'presente' if present else 'ausente'}")
+        if smoke := probes.get("agent_smoke"):
+            timeout = "sim" if smoke["timed_out"] else "não"
+            exit_code = smoke["exit_code"] if smoke["exit_code"] is not None else "indisponível"
+            print(f"Smoke de subagente [{smoke['category']}] {smoke['label']} "
+                  f"(código de saída {exit_code}, timeout {timeout}, {smoke['duration_ms']:.1f} ms)")
+        return 0
+
     locs = resolve_locations(Path(args.home) if args.home else None)
     print("Caminhos resolvidos (fonte da verdade: arquivos em disco)")
     for chave, valor in locs.as_dict().items():
@@ -542,8 +585,14 @@ def build_parser(prog: str = "lia-agenthub") -> argparse.ArgumentParser:
     ap.add_argument("--home", help="raiz de dados alternativa")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    p = sub.add_parser("diagnostico", help="imprime caminhos resolvidos")
+    p = sub.add_parser("diagnostico", help="imprime caminhos resolvidos ou executa sondas locais")
     p.add_argument("--json", action="store_true")
+    p.add_argument("--ports", metavar="PORTAS", help="portas TCP em 127.0.0.1 separadas por vírgula")
+    p.add_argument("--env", metavar="NOME", action="append", default=[],
+                   help="verifica a presença da variável no ambiente do processo (repetível)")
+    p.add_argument("--agent-smoke", metavar="EXE",
+                   help="executa um smoke de subagente que pode consumir cota (argumentos após --)")
+    p.add_argument("agent_args", nargs=argparse.REMAINDER, help=argparse.SUPPRESS)
     p.set_defaults(func=cmd_diagnostico)
 
     p = sub.add_parser("validate", help="valida um caminho ou um id da biblioteca")
