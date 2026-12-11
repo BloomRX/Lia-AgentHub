@@ -9,9 +9,12 @@ from dataclasses import asdict
 
 import pytest
 
+from lia_agenthub.__main__ import main
+from lia_agenthub.adapters import platform_check
 from lia_agenthub.adapters.platform_check import (
     classify_probe_failure,
     probe_agent_smoke,
+    probe_consoles,
     probe_env_presence,
     probe_local_ports,
 )
@@ -65,6 +68,70 @@ def test_probe_env_presence_uses_only_keys(monkeypatch):
     if os.name == "nt":
         names[0] = names[0].lower()
     assert probe_env_presence(names) == {names[0]: True, names[1]: False}
+
+
+@pytest.fixture
+def console_snapshot(monkeypatch):
+    processes = [platform_check._WindowsProcess(*entry) for entry in (
+        (4, 0, "svchost.exe"),
+        (8, 4, "openconsole.exe"),
+        (12, 4, "openconsole.exe"),
+        (16, 4, "openconsole.exe"),
+        (20, 100, "conhost.exe"),  # Pai que saiu.
+        (24, 40, "conhost.exe"),   # PID do pai foi reutilizado.
+        (28, 100, "conhost.exe"),  # Pai que saiu, cliente vivo.
+        (32, 4, "conhost.exe"),    # Pai presente, sem acesso ao horário de criação.
+        (36, 16, "child.exe"),
+        (40, 4, "client.exe"),
+        (44, 4, "client.exe"),
+        (48, 8, "old-child.exe"),  # A entrada de PID 8 é mais recente que este filho.
+    )]
+    creation_times = {8: 12, 24: 10, 40: 15, 48: 11}
+    monkeypatch.setattr(platform_check.sys, "platform", "win32")
+    monkeypatch.setattr(platform_check, "_windows_console_snapshot",
+                        lambda: (processes, creation_times, {12, 28}))
+    monkeypatch.setattr(platform_check, "_windows_dcomlaunch_pid", lambda: 4)
+    monkeypatch.setattr(platform_check, "_windows_free_ram_gb", lambda: 8.5)
+
+
+def test_probe_consoles_counts_snapshot(console_snapshot):
+    assert asdict(probe_consoles()) == {
+        "available": True, "processes": 12, "openconsole": 3, "openconsole_dcom": 3,
+        "openconsole_sem_cliente": 1, "conhost": 4, "conhost_orfao": 2,
+        "ram_livre_gb": 8.5, "limite": 20, "acima_do_limite": False, "reason": "",
+    }
+
+
+def test_probe_consoles_non_windows(monkeypatch, capsys):
+    monkeypatch.setattr(platform_check.sys, "platform", "linux")
+    assert main(["diagnostico", "--consoles", "--json"]) == 0
+    result = json.loads(capsys.readouterr().out)["consoles"]
+    assert result["available"] is False
+    assert "Windows" in result["reason"]
+
+
+@pytest.mark.parametrize(("limit_args", "limit", "status"), [
+    ([], 20, 0), (["--limite-consoles", "3"], 3, 0), (["--limite-consoles", "2"], 2, 1),
+])
+@pytest.mark.parametrize("json_mode", [True, False])
+def test_diagnostico_console_limit(console_snapshot, monkeypatch, capsys, limit_args, limit,
+                                  status, json_mode):
+    monkeypatch.setattr(platform_check, "_windows_dcomlaunch_pid", lambda: None)
+    args = ["diagnostico", "--consoles", *limit_args]
+    if json_mode:
+        args.append("--json")
+    assert main(args) == status
+    output = capsys.readouterr()
+    assert not output.err
+    if json_mode:
+        assert json.loads(output.out) == {"consoles": {
+            "available": True, "processes": 12, "openconsole": 3, "openconsole_dcom": None,
+            "openconsole_sem_cliente": 1, "conhost": 4, "conhost_orfao": 2,
+            "ram_livre_gb": 8.5, "limite": limit, "acima_do_limite": bool(status),
+        }}
+    else:
+        assert len(output.out.splitlines()) == 1
+        assert f"limite {limit} (excedido {'sim' if status else 'não'})" in output.out
 
 
 @pytest.fixture

@@ -46,7 +46,7 @@ def cmd_diagnostico(args) -> int:
     from dataclasses import asdict
 
     from .adapters.platform_check import (
-        probe_agent_smoke, probe_env_presence, probe_local_ports,
+        probe_agent_smoke, probe_consoles, probe_env_presence, probe_local_ports,
     )
     from .adapters.paths_resolver import resolve_locations
 
@@ -72,10 +72,16 @@ def cmd_diagnostico(args) -> int:
         probes["env"] = probe_env_presence(args.env)
     if args.agent_smoke:
         probes["agent_smoke"] = asdict(probe_agent_smoke(args.agent_smoke, args.agent_args[1:]))
+    consoles = probe_consoles(args.limite_consoles) if args.consoles else None
+    if consoles is not None:
+        probes["consoles"] = asdict(consoles)
+        if consoles.available:
+            del probes["consoles"]["reason"]
+    status = int(consoles is not None and consoles.acima_do_limite)
     if probes:
         if args.json:
             _json(probes)
-            return 0
+            return status
         for port, opened in probes.get("ports", {}).items():
             print(f"TCP 127.0.0.1:{port} {'aberta' if opened else 'fechada'}")
         for name, present in probes.get("env", {}).items():
@@ -85,7 +91,18 @@ def cmd_diagnostico(args) -> int:
             exit_code = smoke["exit_code"] if smoke["exit_code"] is not None else "indisponível"
             print(f"Smoke de subagente [{smoke['category']}] {smoke['label']} "
                   f"(código de saída {exit_code}, timeout {timeout}, {smoke['duration_ms']:.1f} ms)")
-        return 0
+        if consoles is not None:
+            if consoles.available:
+                dcom = consoles.openconsole_dcom if consoles.openconsole_dcom is not None else "indisponível"
+                above_limit = "sim" if consoles.acima_do_limite else "não"
+                print(f"Consoles | processos {consoles.processes} | OpenConsole {consoles.openconsole} "
+                      f"(DcomLaunch {dcom}, sem cliente {consoles.openconsole_sem_cliente}) | "
+                      f"conhost {consoles.conhost} (órfãos {consoles.conhost_orfao}) | "
+                      f"RAM livre {consoles.ram_livre_gb:.2f} GB | limite {consoles.limite} "
+                      f"(excedido {above_limit})")
+            else:
+                print(f"Consoles indisponível. {consoles.reason}")
+        return status
 
     locs = resolve_locations(Path(args.home) if args.home else None)
     print("Caminhos resolvidos (fonte da verdade: arquivos em disco)")
@@ -592,6 +609,10 @@ def build_parser(prog: str = "lia-agenthub") -> argparse.ArgumentParser:
                    help="verifica a presença da variável no ambiente do processo (repetível)")
     p.add_argument("--agent-smoke", metavar="EXE",
                    help="executa um smoke de subagente que pode consumir cota (argumentos após --)")
+    p.add_argument("--consoles", action="store_true",
+                   help="conta hosts de console sem clientes e mede a RAM livre no Windows")
+    p.add_argument("--limite-consoles", metavar="N", type=int, default=20,
+                   help="limite para a soma de OpenConsole sem cliente e conhost órfão (padrão 20)")
     p.add_argument("agent_args", nargs=argparse.REMAINDER, help=argparse.SUPPRESS)
     p.set_defaults(func=cmd_diagnostico)
 
