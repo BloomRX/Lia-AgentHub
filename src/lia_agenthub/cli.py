@@ -708,6 +708,18 @@ def _higiene_parser(sub) -> None:
     p.add_argument("--lancador-pid", type=int)
     p.add_argument("--saida")
     p.add_argument("--autorizar-limpeza", action="store_true")
+    agenda = p.add_mutually_exclusive_group()
+    agenda.add_argument("--instalar-agenda", dest="agenda", action="store_const", const="instalar",
+                        help="planeja o registro no Agendador de Tarefas")
+    agenda.add_argument("--remover-agenda", dest="agenda", action="store_const", const="remover",
+                        help="planeja a remoção da tarefa de higiene")
+    agenda.add_argument("--estado-agenda", dest="agenda", action="store_const", const="estado",
+                        help="consulta a tarefa de higiene no Agendador")
+    p.add_argument("--aplicar", action="store_true", help="aplica a instalação ou remoção da agenda")
+    p.add_argument("--intervalo-min", metavar="N", help="intervalo da agenda (1 a 60, padrão 5)")
+    p.add_argument("--pythonw", type=Path, metavar="EXE")
+    p.add_argument("--script", type=Path, metavar="ARQ")
+    p.add_argument("--nome", metavar="NOME", help="nome da tarefa (padrão Lia-AgentHub-Higiene)")
     p.set_defaults(func=cmd_higiene)
 
 
@@ -715,7 +727,6 @@ def cmd_higiene(args) -> int:
     import os
     import time
 
-    from .adapters import higiene, higiene_windows
     from .adapters.paths_resolver import resolve_locations
 
     pasta = args.dir_higiene
@@ -723,6 +734,12 @@ def cmd_higiene(args) -> int:
         env = os.environ.get("LIA_HIGIENE_DIR")
         pasta = (Path(env) if env else
                  resolve_locations(Path(args.home) if args.home else None).cache / "higiene")
+    if (args.agenda or args.aplicar or any(arg is not None for arg in
+                                          (args.intervalo_min, args.pythonw, args.script, args.nome))):
+        return _cmd_higiene_agenda(args, pasta)
+
+    from .adapters import higiene, higiene_windows
+
     try:
         with higiene.trava(pasta):
             if args.registrar:
@@ -735,10 +752,10 @@ def cmd_higiene(args) -> int:
                   or args.autorizar_limpeza):
                 raise ValueError("Opções de registro exigem --registrar")
             elif args.concluir is not None:
-                if args.limpar or args.config:
-                    raise ValueError("Conclusão deve ser uma operação separada")
+                if args.config:
+                    raise ValueError("Conclusão usa a configuração do diretório de higiene")
                 higiene.concluir(pasta, args.concluir)
-            else:
+            if not args.registrar and (args.concluir is None or args.limpar):
                 resumo, codigo = higiene.executar(
                     pasta, args.config, higiene_windows.coletar, higiene_windows.terminar,
                     limpar=args.limpar, dry_run=args.dry_run)
@@ -764,6 +781,43 @@ def _higiene_saida(args, resumo, codigo):
         print(f"Higiene {resumo['estado']}, "
               f"{resumo['contagens']['candidatos_limpeza']} candidato(s), "
               f"{resumo['recuperado']['processos']} processo(s) encerrado(s)")
+    return codigo
+
+
+def _cmd_higiene_agenda(args, pasta):
+    from .adapters import higiene_agenda
+
+    opcoes_instalacao = (args.intervalo_min, args.pythonw, args.script, args.dir_higiene)
+    opcoes_passe = (args.registrar, args.once, args.limpar, args.dry_run, args.autorizar_limpeza)
+    opcoes_registro = (args.concluir, args.config, args.id, args.dono,
+                       args.raiz_pid, args.lancador_pid, args.saida)
+    if not args.agenda:
+        erro = "Selecione uma operação de agenda."
+    elif any(opcoes_passe) or any(arg is not None for arg in opcoes_registro):
+        erro = "Combine opções de agenda somente com outras opções de agenda."
+    elif args.agenda != "instalar" and any(arg is not None for arg in opcoes_instalacao):
+        erro = "Opções de instalação exigem --instalar-agenda."
+    elif args.agenda == "estado" and args.aplicar:
+        erro = "--estado-agenda é somente leitura."
+    else:
+        erro = None
+    if erro:
+        resumo, codigo = {"operacao": args.agenda, "erro": erro}, 1
+    else:
+        resumo, codigo = higiene_agenda.executar(
+            args.agenda, nome=args.nome, aplicar=args.aplicar, intervalo=args.intervalo_min,
+            pythonw=args.pythonw, script=args.script, pasta=pasta,
+        )
+    if args.json:
+        _json(resumo, compact=True)
+    elif sys.stdout is not None:
+        for chave, valor in resumo.items():
+            if isinstance(valor, list):
+                valor = "\n".join(f"  - {item}" for item in valor)
+            if chave in {"xml", "efeitos"}:
+                print(f"{chave}\n{valor}")
+            else:
+                print(f"{chave} = {valor}")
     return codigo
 
 
@@ -858,7 +912,17 @@ def cmd_envelope(args) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    argv = sys.argv[1:] if argv is None else argv
+    try:
+        args = build_parser().parse_args(argv)
+    except SystemExit as erro:
+        comando = argv[2:] if argv[:1] == ["--home"] else argv
+        if comando and comando[0].startswith("--home="):
+            comando = comando[1:]
+        if (erro.code == 2 and comando[:1] == ["higiene"]
+                and {"--instalar-agenda", "--remover-agenda", "--estado-agenda"}.intersection(comando[1:])):
+            return 1
+        raise
     try:
         return args.func(args)
     except FileNotFoundError as e:

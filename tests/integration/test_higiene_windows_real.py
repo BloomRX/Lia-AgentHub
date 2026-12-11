@@ -15,6 +15,34 @@ pytestmark = [pytest.mark.windows_only,
               pytest.mark.skipif(os.name != "nt", reason="Requer desktop interativo do Windows")]
 
 
+def test_agenda_real_somente_consulta_e_simulacao(tmp_path):
+    from lia_agenthub.adapters.higiene_agenda import NOME_PADRAO, _nao_encontrada
+
+    script = Path(__file__).resolve().parents[2] / "scripts" / "higiene_run.pyw"
+
+    def cli_local(*args):
+        resultado = subprocess.run(
+            [sys._base_executable, "-B", "-X", "utf8", str(script), "--json", *args],
+            capture_output=True, stdin=subprocess.DEVNULL,
+            creationflags=subprocess.CREATE_NO_WINDOW, timeout=20,
+        )
+        assert resultado.returncode == 0, resultado.stderr.decode("utf-8", errors="replace")
+        return json.loads(resultado.stdout)
+
+    assert cli_local("--estado-agenda")["existe"] is False, (
+        "O gate requer que a tarefa padrão esteja ausente antes do teste."
+    )
+    plano = cli_local("--instalar-agenda", "--dir-higiene", str(tmp_path))
+    assert plano["nome"] == NOME_PADRAO and plano["aplicado"] is False
+    assert "pythonw.exe" in plano["comando"]
+    consulta = subprocess.run(
+        [win._sistema("schtasks.exe"), "/Query", "/TN", NOME_PADRAO],
+        capture_output=True, stdin=subprocess.DEVNULL,
+        creationflags=subprocess.CREATE_NO_WINDOW, timeout=15,
+    )
+    assert _nao_encontrada(consulta), consulta.returncode
+
+
 def test_limpa_apenas_arvore_supervisionada_e_consoles_proprios(tmp_path, capsys):
     import _winapi
     from ctypes import WinDLL
