@@ -558,6 +558,17 @@ def build_parser(prog: str = "lia-agenthub") -> argparse.ArgumentParser:
     _skill_parser(sub)
     _execution_parser(sub)
 
+    from .domain.output_envelope import DEFAULT_MAX_BYTES
+
+    p = sub.add_parser("envelope", help="compacta a saída de um comando para despacho")
+    p.add_argument("--file", type=Path, help="lê o arquivo em vez do stdin")
+    p.add_argument("--exit-code", type=int, help="código de saída do comando original")
+    p.add_argument("--max-bytes", type=int, default=DEFAULT_MAX_BYTES,
+                   help="orçamento UTF-8 (padrão: %(default)s; teto: 65536)")
+    p.add_argument("--json", action="store_true", help="emite JSON compacto")
+    p.add_argument("--keep", type=Path, metavar="ARQ", help="grava os bytes originais em ARQ")
+    p.set_defaults(func=cmd_envelope)
+
     p = sub.add_parser("verify-package", help="verifica integridade de um pacote")
     p.add_argument("arquivo")
     p.add_argument("--json", action="store_true")
@@ -628,6 +639,25 @@ def cmd_execution(args) -> int:
             compact=compact)
         return 1
     _json({"schemaVersion": 1, "ok": True, "result": result}, compact=compact)
+    return 0
+
+
+def cmd_envelope(args) -> int:
+    from .adapters.atomic import atomic_write_bytes
+    from .domain.output_envelope import build_envelope_from_bytes, render_json, render_text
+
+    try:
+        data = args.file.read_bytes() if args.file else sys.stdin.buffer.read()
+        envelope = build_envelope_from_bytes(
+            data, exit_code=args.exit_code, max_bytes=args.max_bytes,
+            kept_path=str(args.keep) if args.keep else None,
+        )
+        if args.keep:
+            atomic_write_bytes(args.keep, data)
+        render = render_json if args.json else render_text
+        sys.stdout.buffer.write(render(envelope).encode("utf-8"))
+    except (OSError, ValueError) as exc:
+        return _erro(str(exc))
     return 0
 
 
