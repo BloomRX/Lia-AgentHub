@@ -5,7 +5,7 @@
 ## 1. Regras obrigatórias
 
 - Local-first: use os scripts e gates existentes para lint, tipos, testes, builds intermediários e homologação no ambiente de destino. Se uma tarefa precisa de outra plataforma, ambiente limpo ou validação independente, justifique e selecione o executor apropriado.
-- Orçamento adicional de serviços pagos: zero por padrão. Consulte limites, franquias, armazenamento e orçamento efetivamente disponíveis antes de disparar trabalho remoto; não presuma um valor fixo. Não altere orçamento, método de pagamento, visibilidade, plano ou proteção de branch sem autorização humana específica.
+- Orçamento adicional de CI/CD: zero. É proibido disparar GitHub Actions que gere cobrança, inclusive por computação, cache ou artefatos. Antes de qualquer execução remota, confirme que ela cabe nos limites gratuitos; se não for possível confirmar, use um executor local adequado ou registre o gate como BLOCKED. Não altere orçamento, método de pagamento, visibilidade, plano ou proteção de branch sem autorização humana específica.
 - Publicar um checkpoint autorizado não equivale a integrar ou lançar. Preserve commits em referências revisáveis, com SHA e estado dos gates. Se a política impedir o push, preserve backup recuperável e registre a exceção. Evite pilhas locais crescentes sem checkpoint; publique incrementos coerentes sem disparos redundantes, quando permitido.
 - Não falsifique status, checks, logs, aprovação ou execução. Gate obrigatório indisponível é BLOCKED, não PASS. Não use marcadores de skip, alteração de nomes de jobs, execução manual de status ou remoção de proteções para contornar verificações.
 - Não transforme repositórios privados em públicos para obter CI gratuito; não exporte código, credenciais ou evidências privadas a serviços ou destinos não autorizados.
@@ -16,7 +16,7 @@
 | --- | --- | --- |
 | Lint, tipos, testes unitários, análise incremental | Local | Scripts existentes, dependências fixadas, escopo justificado |
 | Integração, build e QA de destino | Local controlado | Ambiente e entradas reais, evidência por SHA |
-| CI de repositório público | Runner padrão hospedado | Sem material privado; respeitar limites e armazenamento |
+| CI de repositório público | Local | Runner padrão hospedado somente para gate obrigatório ou validação independente justificada, com custo zero confirmado e sem material privado |
 | CI de repositório privado | Local; runner isolado após piloto | Validação independente conforme gates; uso remoto incluído quando justificado |
 | Testes multiplataforma, segurança e release | Ambiente adequado, limpo e controlado | Gate completo, revisão e autorização conforme política |
 
@@ -61,7 +61,7 @@ O Hub é a fonte de referência desta regra de trabalho, não um novo módulo de
 
 Ordem inicial: desbloquear a preservação dos checkpoints e QA do projeto afetado; auditar o Hub como referência; depois aplicar aos demais produtos e consumidores conforme custo, risco e capacidade. Projetos públicos continuam elegíveis para runners padrão; não migrá-los a runner pessoal. Pesquisa somente leitura não dispara workflows de produto. Adoção não é presumida: cada projeto precisa de confirmação própria.
 
-Critério de aceite: nenhum gasto adicional não autorizado; nenhuma proteção enfraquecida; resultados rastreáveis; execução redundante reduzida com medição; gates completos preservados nos pontos exigidos; política referenciada pelos consumidores; bloqueios e validações humanas pendentes explicitados.
+Critério de aceite: nenhum gasto adicional de CI/CD e nenhuma cobrança de GitHub Actions; nenhuma proteção enfraquecida; resultados rastreáveis; execução redundante reduzida com medição; gates completos preservados nos pontos exigidos; política referenciada pelos consumidores; bloqueios e validações humanas pendentes explicitados.
 
 ## Referências oficiais
 
