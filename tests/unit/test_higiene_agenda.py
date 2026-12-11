@@ -156,8 +156,12 @@ def test_recusa_caminho_relativo(caminhos, chave, caminho):
 
 
 def test_remover_simulado():
-    resumo, codigo = agenda.executar("remover")
+    def runner(*args, **kwargs):
+        pytest.fail("A remoção simulada não deve consultar nem excluir a tarefa.")
+
+    resumo, codigo = agenda.executar("remover", runner=runner)
     assert codigo == 0 and resumo["nome"] == NOME and not resumo["aplicado"]
+    assert resumo["efeitos"]
 
 
 @pytest.mark.parametrize(("descricao", "esperado"), [("Tarefa externa", 1), (agenda.MARCADOR, 0)])
@@ -191,13 +195,19 @@ def test_estado_so_le_e_omite_perfil():
 
 
 @pytest.mark.parametrize("operacao", ["estado", "remover"])
-def test_tarefa_ausente_tem_sucesso_sem_excluir(operacao):
+@pytest.mark.parametrize("mensagem", [
+    "ERROR: The system cannot find the file specified.",
+    "ERRO: O sistema não pode encontrar o caminho especificado.",
+])
+def test_tarefa_ausente_tem_sucesso_sem_excluir(operacao, mensagem):
     def runner(args, **_):
         assert args[1] == "/Query"
-        return _retorno(args, 1, erro=b"ERROR: The system cannot find the file specified.")
+        return _retorno(args, 1, erro=mensagem.encode("utf-8"))
 
     resumo, codigo = agenda.executar(operacao, aplicar=operacao == "remover", runner=runner)
     assert codigo == 0 and resumo["existe"] is False
+    if operacao == "remover":
+        assert resumo["aplicado"] is False
 
 
 def test_falha_de_consulta_nao_causa_exclusao():
@@ -208,6 +218,18 @@ def test_falha_de_consulta_nao_causa_exclusao():
     resumo, codigo = agenda.executar("remover", aplicar=True, runner=runner)
     assert codigo == 2 and not resumo["aplicado"]
     assert "conta" not in json.dumps(resumo)
+
+
+def test_xml_com_raiz_inesperada_nao_autoriza_exclusao():
+    xml = _consulta_xml(agenda.MARCADOR).decode("utf-16").replace("Task", "Outro", 2)
+
+    def runner(args, **_):
+        assert args[1] == "/Query"
+        return _retorno(args, saida=xml.encode("utf-16"))
+
+    resumo, codigo = agenda.executar("remover", aplicar=True, runner=runner)
+    assert codigo == 2 and not resumo["aplicado"]
+    assert "XML inesperado" in resumo["erro"]
 
 
 @pytest.mark.parametrize("opcoes", [
@@ -224,6 +246,7 @@ def test_cli_recusa_opcoes_incompativeis(opcoes, capsys):
 @pytest.mark.parametrize("opcoes", [
     ("--instalar-agenda", "--estado-agenda"),
     ("--instalar-agenda", "--intervalo-min"),
+    ("--remover-agenda", "--apli"),
 ])
 def test_cli_recusa_uso_invalido_da_agenda(opcoes, capsys):
     assert cli.main(["higiene", *opcoes]) == 1

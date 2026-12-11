@@ -90,7 +90,7 @@ Em sessões nas quais `EnumWindows` falha, o passe reporta coleta incompleta e m
 
 ## Agenda no Windows
 
-Use um checkout em um caminho estável e um diretório de higiene já existente. A instalação usa por padrão o `pythonw.exe` ao lado do interpretador Python base e o lançador `scripts/higiene_run.pyw` do checkout. As opções `--pythonw`, `--script` e `--dir-higiene` aceitam caminhos absolutos existentes. O intervalo padrão é de cinco minutos e aceita valores de 1 a 60.
+Use um checkout em um caminho estável e um diretório de higiene já existente. O script PowerShell usa `python.exe` 3.11 ou posterior no `PATH`. A tarefa usa por padrão o `pythonw.exe` ao lado do interpretador Python base e o lançador `scripts/higiene_run.pyw` do checkout. As opções `--pythonw`, `--script` e `--dir-higiene` aceitam caminhos absolutos existentes. O intervalo padrão é de cinco minutos e aceita valores de 1 a 60.
 
 ```powershell
 # Mostra o comando e o XML da tarefa.
@@ -105,7 +105,7 @@ Use um checkout em um caminho estável e um diretório de higiene já existente.
 
 Registrar ou atualizar a tarefa exige confirmação direta do Lucas. Após confirmar, acrescente `-Aplicar` ao comando de instalação. Para efetivar a remoção, use `-Operacao Remover -Aplicar`. As opções equivalentes em `python -m lia_agenthub.cli higiene` são `--instalar-agenda`, `--estado-agenda` e `--remover-agenda`, com `--aplicar` para efetivar instalação ou remoção e `--json` para saída estruturada.
 
-A instalação registra ou atualiza a tarefa `Lia-AgentHub-Higiene` na conta interativa atual, com privilégios mínimos. Cada disparo roda `higiene --once --json --limpar` por `pythonw.exe`, sem janela de console. A tarefa exige uma sessão aberta dessa conta, ignora disparos enquanto um passe está em curso e limita cada execução a dois minutos. Mantenha os caminhos do interpretador, do lançador e dos dados acessíveis à conta. A remoção aplicada exige que a descrição da tarefa contenha o marcador `lia-agenthub-higiene:v1`. Os dados permanecem no diretório de higiene, incluindo `ALERTA.json` e `logs/higiene.log`.
+A instalação registra a tarefa `Lia-AgentHub-Higiene` na conta interativa atual, com privilégios mínimos. Se o nome já estiver em uso, a instalação aplicada substitui a definição existente. Cada disparo roda `higiene --once --json --limpar` por `pythonw.exe`, sem janela de console. A tarefa exige uma sessão aberta dessa conta, ignora disparos enquanto um passe está em curso e limita cada execução a dois minutos. Mantenha os caminhos do interpretador, do lançador e dos dados acessíveis à conta. A remoção aplicada exige que a descrição da tarefa contenha o marcador `lia-agenthub-higiene:v1`. Os dados permanecem no diretório de higiene, incluindo `ALERTA.json` e `logs/higiene.log`.
 
 Nas operações de agenda, o código 0 indica sucesso ou simulação, 1 indica recusa e 2 indica falha de operação. A consulta usa o idioma e o formato de data do Agendador do Windows.
 
@@ -113,4 +113,4 @@ Nas operações de agenda, o código 0 indica sucesso ou simulação, 1 indica r
 
 **Studio.** O painel de supervisão lê a linha JSON de `higiene --once --json` ou lê `ALERTA.json` no diretório de higiene. Use `estado`, `contagens` e `anomalias`. O código 2 do passe indica coleta incompleta ou falha. A alteração no painel cabe ao coordenador do Studio. [Contrato higiene-resumo-v1](../schemas/higiene-resumo-v1.schema.json)
 
-**Alethe.** Ao iniciar cada worker, chame `higiene --registrar --id ID --dono alethe --raiz-pid PID ...`. O supervisor decide `limpeza_autorizada` com `--autorizar-limpeza`. Observe a árvore enquanto vive. Após cada worker, chame `higiene --concluir ID --limpar --json` no mesmo diretório de higiene. A conclusão e o passe compartilham a trava. A graça pode exigir um passe posterior. Use `python -m lia_agenthub.cli` para essas chamadas nesta revisão. O despacho de `python -m lia_agenthub higiene` depende do registro do subcomando em `lia_agenthub.__main__`.
+**Alethe.** Ao iniciar cada worker, chame `python -m lia_agenthub.cli higiene --registrar --id ID --dono alethe --raiz-pid PID`. O supervisor decide `limpeza_autorizada` com `--autorizar-limpeza`. Observe a árvore enquanto vive. Após cada worker, chame `python -m lia_agenthub.cli higiene --concluir ID --limpar --json` no mesmo diretório de higiene. A conclusão e o passe compartilham a trava. A graça pode exigir um passe posterior. O despacho de `python -m lia_agenthub higiene` depende do registro do subcomando em `lia_agenthub.__main__`.

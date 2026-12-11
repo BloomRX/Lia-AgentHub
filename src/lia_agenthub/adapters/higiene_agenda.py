@@ -144,9 +144,11 @@ def _decodificar(saida):
 def _nao_encontrada(resultado):
     # schtasks devolve 1 tanto para ausência quanto para falhas de consulta.
     mensagens = ["The system cannot find the file specified",
-                 "O sistema não pode encontrar o arquivo especificado"]
+                 "The system cannot find the path specified",
+                 "O sistema não pode encontrar o arquivo especificado",
+                 "O sistema não pode encontrar o caminho especificado"]
     if os.name == "nt":
-        mensagens.append(ctypes.FormatError(2).strip().rstrip("."))
+        mensagens.extend(ctypes.FormatError(codigo).strip().rstrip(".") for codigo in (2, 3))
     erro = _decodificar(resultado.stderr).casefold()
     return resultado.returncode == 1 and any(m and m.casefold() in erro for m in mensagens)
 
@@ -217,6 +219,8 @@ def executar(operacao, *, nome=None, aplicar=False, intervalo=None, pythonw=None
                     tarefa = ET.fromstring(xml)
                 except ET.ParseError:
                     raise FalhaAgenda("XML inválido em schtasks /Query.") from None
+                if tarefa.tag != f"{{{NAMESPACE}}}Task":
+                    raise FalhaAgenda("XML inesperado em schtasks /Query.")
                 descricao = tarefa.findtext("t:RegistrationInfo/t:Description", "", {"t": NAMESPACE})
                 if MARCADOR not in descricao:
                     resposta["erro"] = "nao_e_nossa"

@@ -1,4 +1,4 @@
-"""Gate manual do coordenador, na sessão interativa do Windows."""
+"""Consulta real da agenda e gate manual de limpeza na sessão interativa."""
 import json
 import os
 import subprocess
@@ -35,6 +35,7 @@ def test_agenda_real_somente_consulta_e_simulacao(tmp_path):
     plano = cli_local("--instalar-agenda", "--dir-higiene", str(tmp_path))
     assert plano["nome"] == NOME_PADRAO and plano["aplicado"] is False
     assert "pythonw.exe" in plano["comando"]
+    assert not list(tmp_path.iterdir())
     consulta = subprocess.run(
         [win._sistema("schtasks.exe"), "/Query", "/TN", NOME_PADRAO],
         capture_output=True, stdin=subprocess.DEVNULL,

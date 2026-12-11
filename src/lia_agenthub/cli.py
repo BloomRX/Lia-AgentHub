@@ -692,7 +692,8 @@ def build_parser(prog: str = "lia-agenthub") -> argparse.ArgumentParser:
 
 
 def _higiene_parser(sub) -> None:
-    p = sub.add_parser("higiene", help="executa um passe local de higiene operacional")
+    p = sub.add_parser("higiene", allow_abbrev=False,
+                       help="executa um passe local de higiene operacional")
     p.add_argument("--once", action="store_true", help="executa um único passe (padrão)")
     p.add_argument("--json", action="store_true", help="emite uma linha de JSON")
     p.add_argument("--limpar", action="store_true", help="encerra processos elegíveis")

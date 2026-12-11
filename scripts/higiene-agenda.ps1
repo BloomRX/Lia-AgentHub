@@ -3,7 +3,7 @@
 Planeja a agenda de higiene do Lia Agent Hub no Windows.
 .DESCRIPTION
 Instala por padrao em modo simulado. Para registrar a tarefa, use -Aplicar
-somente apos confirmacao direta do Lucas. Requer Python 3.11 ou posterior.
+somente apos confirmacao direta do Lucas. Requer python.exe 3.11 ou posterior no PATH.
 .EXAMPLE
 .\scripts\higiene-agenda.ps1 -DirHigiene 'C:\Lia\higiene' -Json
 .EXAMPLE
@@ -25,7 +25,7 @@ param(
 )
 
 $argumentos = @(
-    '-3', (Join-Path $PSScriptRoot 'higiene_run.pyw'),
+    '-X', 'utf8', (Join-Path $PSScriptRoot 'higiene_run.pyw'),
     "--$($Operacao.ToLowerInvariant())-agenda"
 )
 foreach ($opcao in @{
@@ -42,5 +42,5 @@ foreach ($opcao in @{
 if ($Aplicar) { $argumentos += '--aplicar' }
 if ($Json) { $argumentos += '--json' }
 
-& py.exe @argumentos
+& python.exe @argumentos
 exit $LASTEXITCODE
