@@ -592,7 +592,7 @@ def cmd_execution(args) -> int:
     import sqlite3
 
     from .adapters.paths_resolver import resolve_locations
-    from .adapters.supervised_execution import Broker, ExecutionError
+    from .adapters.supervised_execution import MAX_ENVELOPE_BYTES, Broker, ExecutionError
 
     compact = getattr(args, "compact", False)
     try:
@@ -601,8 +601,14 @@ def cmd_execution(args) -> int:
         if args.execution_cmd == "init":
             result = broker.initialize()
         else:
-            raw = sys.stdin.buffer.read(524289)
-            if len(raw) > 524288:
+            raw = sys.stdin.buffer.read(MAX_ENVELOPE_BYTES + 1)
+            if len(raw) > MAX_ENVELOPE_BYTES:
+                if args.execution_cmd == "call":
+                    raise ExecutionError(
+                        "payload_too_large",
+                        f"O envelope JSON serializado excede {MAX_ENVELOPE_BYTES} bytes de transporte. "
+                        "O texto UTF-8 decodificado tem um limite próprio.",
+                    )
                 raise ExecutionError("invalid-request", "Solicitação excede o limite de transporte.")
             try:
                 request = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_json_object)

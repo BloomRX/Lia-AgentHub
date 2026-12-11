@@ -1,0 +1,209 @@
+{
+  "measuredAtUtc": "2026-12-11T10:38:57+00:00",
+  "environment": {
+    "platform": "Windows-10-10.0.26200-SP0",
+    "python": "3.11.0",
+    "sqlite": "3.38.4"
+  },
+  "maxEnvelopeBytes": 524288,
+  "framingReserveBytes": 1789,
+  "batchItemMaxBytes": 65312,
+  "inputs": {
+    "batch_ascii_decoded_limit": {
+      "action": "submitBatch",
+      "items": 8,
+      "decodedUtf8BytesPerItem": 65536,
+      "serializedJsonBytesPerItem": 65536
+    },
+    "batch_at_serialized_limit": {
+      "action": "submitBatch",
+      "items": 8,
+      "decodedUtf8BytesPerItem": 65312,
+      "serializedJsonBytesPerItem": 65312
+    },
+    "batch_escaped_controls": {
+      "action": "submitBatch",
+      "items": 1,
+      "decodedUtf8BytesPerItem": 10923,
+      "serializedJsonBytesPerItem": 65538
+    },
+    "individual_decoded_limit": {
+      "action": "submit",
+      "items": 1,
+      "decodedUtf8BytesPerItem": 65536,
+      "serializedJsonBytesPerItem": 65536
+    }
+  },
+  "before": {
+    "commit": "58c5afe5c05f38d7d89b061d08d3b95e84510c58",
+    "sourceSha256": {
+      "lia_agenthub/cli.py": "2914e241b4fd6a230dcf113a47970be299932fb7289f88f07280395436bc8c69",
+      "lia_agenthub/adapters/supervised_execution.py": "86e7fe4c166aab3346a06df8c37037a092786bafb907a7ac2f0811b869cdf2a5"
+    },
+    "discoverBatch": {
+      "maxItems": 8,
+      "actions": [
+        "submitBatch",
+        "statusBatch"
+      ]
+    },
+    "cases": {
+      "batch_ascii_decoded_limit": {
+        "accepted": false,
+        "exitCode": 1,
+        "error": {
+          "code": "invalid-request",
+          "message": "Solicitação excede o limite de transporte."
+        },
+        "envelopeBytes": 525821,
+        "countsBefore": {
+          "tasks": 0,
+          "grantsIssued": 8,
+          "grantsConsumed": 0
+        },
+        "countsAfter": {
+          "tasks": 0,
+          "grantsIssued": 8,
+          "grantsConsumed": 0
+        }
+      },
+      "batch_at_serialized_limit": {
+        "accepted": true,
+        "exitCode": 0,
+        "error": null,
+        "envelopeBytes": 524029,
+        "countsBefore": {
+          "tasks": 0,
+          "grantsIssued": 8,
+          "grantsConsumed": 0
+        },
+        "countsAfter": {
+          "tasks": 8,
+          "grantsIssued": 8,
+          "grantsConsumed": 8
+        }
+      },
+      "batch_escaped_controls": {
+        "accepted": true,
+        "exitCode": 0,
+        "error": null,
+        "envelopeBytes": 65825,
+        "countsBefore": {
+          "tasks": 0,
+          "grantsIssued": 1,
+          "grantsConsumed": 0
+        },
+        "countsAfter": {
+          "tasks": 1,
+          "grantsIssued": 1,
+          "grantsConsumed": 1
+        }
+      },
+      "individual_decoded_limit": {
+        "accepted": true,
+        "exitCode": 0,
+        "error": null,
+        "envelopeBytes": 65803,
+        "countsBefore": {
+          "tasks": 0,
+          "grantsIssued": 1,
+          "grantsConsumed": 0
+        },
+        "countsAfter": {
+          "tasks": 1,
+          "grantsIssued": 1,
+          "grantsConsumed": 1
+        }
+      }
+    }
+  },
+  "after": {
+    "baseCommit": "952b6adfda23ab39fccdcff7e4cf954548f006ec",
+    "sourceSha256": {
+      "lia_agenthub/cli.py": "cdadf1b56c4a9cf0cbf9ca26fbc412e8df505692f48550e38491ec110be3eadc",
+      "lia_agenthub/adapters/supervised_execution.py": "68a7fcc24bd079689f12f16c989a6c5c319ed00114dc60336ec2ef4ff653cdc5"
+    },
+    "discoverBatch": {
+      "maxItems": 8,
+      "actions": [
+        "submitBatch",
+        "statusBatch"
+      ],
+      "maxEnvelopeBytes": 524288,
+      "framingReserveBytes": 1789,
+      "batchItemMaxBytes": 65312
+    },
+    "cases": {
+      "batch_ascii_decoded_limit": {
+        "accepted": false,
+        "exitCode": 1,
+        "error": {
+          "code": "payload_too_large",
+          "message": "O envelope JSON serializado excede 524288 bytes de transporte. O texto UTF-8 decodificado tem um limite próprio."
+        },
+        "envelopeBytes": 525821,
+        "countsBefore": {
+          "tasks": 0,
+          "grantsIssued": 8,
+          "grantsConsumed": 0
+        },
+        "countsAfter": {
+          "tasks": 0,
+          "grantsIssued": 8,
+          "grantsConsumed": 0
+        }
+      },
+      "batch_at_serialized_limit": {
+        "accepted": true,
+        "exitCode": 0,
+        "error": null,
+        "envelopeBytes": 524029,
+        "countsBefore": {
+          "tasks": 0,
+          "grantsIssued": 8,
+          "grantsConsumed": 0
+        },
+        "countsAfter": {
+          "tasks": 8,
+          "grantsIssued": 8,
+          "grantsConsumed": 8
+        }
+      },
+      "batch_escaped_controls": {
+        "accepted": false,
+        "exitCode": 1,
+        "error": {
+          "code": "payload_too_large",
+          "message": "Batch item 1 context.text uses 65538 serialized JSON bytes (limit 65312) and 10923 decoded UTF-8 bytes (limit 65536)."
+        },
+        "envelopeBytes": 65825,
+        "countsBefore": {
+          "tasks": 0,
+          "grantsIssued": 1,
+          "grantsConsumed": 0
+        },
+        "countsAfter": {
+          "tasks": 0,
+          "grantsIssued": 1,
+          "grantsConsumed": 0
+        }
+      },
+      "individual_decoded_limit": {
+        "accepted": true,
+        "exitCode": 0,
+        "error": null,
+        "envelopeBytes": 65803,
+        "countsBefore": {
+          "tasks": 0,
+          "grantsIssued": 1,
+          "grantsConsumed": 0
+        },
+        "countsAfter": {
+          "tasks": 1,
+          "grantsIssued": 1,
+          "grantsConsumed": 1
+        }
+      }
+    }
+  }
+}

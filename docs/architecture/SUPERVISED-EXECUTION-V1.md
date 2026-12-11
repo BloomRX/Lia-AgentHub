@@ -60,7 +60,7 @@ saída, inclusive quando o broker recusa a solicitação.
 | Ação | Campos além do envelope | Uso |
 | --- | --- | --- |
 | `discover` | Nenhum | Lista as operações despacháveis pelo contrato e seus requisitos. A presença não concede autorização. |
-| `discoverBatch` | Nenhum | Informa `maxItems` e as ações de lote do broker. Clientes v1 podem continuar usando `discover` com o mesmo formato. |
+| `discoverBatch` | Nenhum | Informa `maxItems`, as ações de lote e os campos opcionais de orçamento do envelope. |
 | `submit` | `requestId`, `grantId`, `capability`, `context.text` | Registra a solicitação com uma chave de repetição por consumidor. Envie somente o texto autorizado que será validado. |
 | `submitBatch` | `requests` | Registra de um a oito pedidos em uma transação. Cada item tem os mesmos quatro campos de `submit` e exige um grant distinto. |
 | `start` | `taskId` | Inicia a tarefa registrada mediante grant válido e aguarda a operação local. |
@@ -82,11 +82,38 @@ outro pedido resulta em `forbidden`.
 As ações de lote respondem com `result.tasks`, na ordem enviada. O lote de
 registro usa IDs de pedidos e de grants distintos. Um erro em qualquer item
 desfaz as alterações daquele lote e não inicia nenhuma validação. A autorização
-e a chave de repetição continuam por item. O limite de 524.288 bytes vale para
-o envelope inteiro, além do limite individual de 65.536 bytes do texto.
+e a chave de repetição continuam por item.
 Consultas com um ID fora do escopo recebem `not-found` sem uma lista parcial.
 Início, cancelamento e auditoria continuam por tarefa. Em versões anteriores do
 Hub, `discoverBatch` retorna `invalid-request` e a chamada individual permanece disponível.
+
+Em `discoverBatch`, `maxEnvelopeBytes` informa os 524.288 bytes do JSON
+recebido no stdin. `framingReserveBytes` reserva 1.789 bytes, medidos em um
+envelope JSON compacto com oito textos vazios, token de 43 caracteres e os
+dois IDs de cada item com 64 caracteres, o máximo permitido no pedido.
+A reserva inclui chaves, separadores, aspas e os demais valores fixos.
+Grants emitidos pelo Hub têm 32 caracteres.
+
+`batchItemMaxBytes` vale para cada item, inclusive em lotes com menos de oito.
+Seu valor é `floor((maxEnvelopeBytes − framingReserveBytes) / maxItems)`,
+ou 65.312 bytes. Para medi-lo, serialize `context.text` como string JSON em
+UTF-8, com os escapes obrigatórios e caracteres não ASCII em UTF-8 literal,
+e conte os bytes entre as aspas. Por exemplo, 10.923 caracteres U+0001
+ocupam 10.923 bytes decodificados e 65.538 bytes após o escape `\u0001`.
+Prepare o envelope em JSON compacto, sem espaços opcionais. Espaços e
+escapes opcionais contam no tamanho real do stdin. O limite de
+`contextMaxBytes` de 65.536 bytes UTF-8 decodificados continua aplicável
+às operações individuais.
+
+Cada escape ASCII `\uXXXX` ocupa seis bytes no transporte (um caractere
+suplementar usa dois escapes) e, se o envelope exceder `maxEnvelopeBytes`,
+a CLI o recusa antes de interpretar o JSON ou produzir qualquer efeito.
+O broker confere o tamanho serializado de todos os itens de `submitBatch` antes de
+abrir a transação. As duas recusas usam `payload_too_large`, com mensagens
+que identificam a medida excedida. Nesses casos, o lote não registra tarefas
+nem consome grants. Clientes podem consultar os campos opcionais de descoberta
+e usar `submit` para textos que excedem apenas o orçamento do lote, desde que
+caibam nos limites individuais de texto e transporte.
 
 Guarde `taskId`, não o contexto, para consultar ou cancelar a tarefa.
 Um texto de Skill estruturalmente inválido é um resultado da operação de
@@ -161,6 +188,7 @@ Erros na chamada aparecem no envelope, com `ok: false`.
 | Código | Tratamento |
 | --- | --- |
 | `invalid-request` | Corrija envelope, versão ou contexto. |
+| `payload_too_large` | Confira os bytes do JSON enviado e o orçamento serializado de cada item do lote. |
 | `unauthorized` | Verifique a credencial da interface usada. |
 | `forbidden` | Solicite ao operador um grant válido e compatível. |
 | `conflict` | Compare com o registro anterior antes de tentar novamente. |
@@ -247,6 +275,12 @@ cancelamento em andamento. Esses três cenários usam fixtures. Nenhum
 serviço externo nem artefato executável importado participou do ensaio.
 
 ## Medição de lotes
+
+A medição da folga do envelope repete as mesmas entradas no commit
+`58c5afe` e na árvore de trabalho, pela CLI e pelo SQLite. Execute
+`python docs/operations/evidence/measure-supervised-headroom.py` na raiz
+para gravar as contagens e os tamanhos no
+[recibo JSON](../operations/evidence/supervised-headroom-measure.json).
 
 O [benchmark local](../examples/supervised_execution_batch_benchmark.py) usa a
 CLI e o SQLite reais com Skills sintéticas válidas e inválidas. Execute
