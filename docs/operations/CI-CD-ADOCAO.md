@@ -1,14 +1,14 @@
 # Adoção da política de CI/CD local-first
 
-Registro por projeto da [política](LOCAL-FIRST-CI-CD.md), revisão `5cc4064` (PR #11, em revisão). Estados da seção 6. Por este repositório ser público, projetos privados aparecem só com estado e ponteiro; o recibo completo fica no próprio projeto. Atualizado em 2026-12-05 por Claude (coordenação); integração continua com o Codex.
+Registro por projeto da [política](LOCAL-FIRST-CI-CD.md), revisão `58c5afe` na `main` (merge da PR #11). Estados da seção 6. Por este repositório ser público, projetos privados aparecem só com estado e ponteiro; o recibo completo fica no próprio projeto. Atualizado em 2026-12-11.
 
 | Projeto | Visibilidade | Estado | Implementação | Evidência e pendência | Próxima ação |
 | --- | --- | --- | --- | --- | --- |
 | Lia-Forge | privado | CANDIDATE | `cc12b70` (branch `claude/forge-drape-morph`) | Recibo em `memory-bank/padroes.md` do projeto | Ver recibo |
-| Lia-Project | público | VALIDATED | `9550fb6` (PR #72, integrada em `3b14d5b`) | 4/4 checks aprovados; sem medição de consumo antes e depois | Passar a ADOPTED após a política (PR #11) ser integrada e a referência apontar para a `main` |
-| Lia-Studio | público | CANDIDATE | `2e7376a` (PR #6) | YAML e diff locais; contrato 2/2 aprovado na PR | Autorização de merge do responsável |
-| Lia-AgentHub | público | CANDIDATE | esta branch | `tests.yml` cancela run anterior da mesma PR; gatilhos preservados | Revisão do Codex |
-| Stitch-Design-Hub | privado | CANDIDATE | `79a2b48` (PR #1) | Só documentação; nenhum workflow ativo | Revisão do responsável |
+| Lia-Project | público | VALIDATED | `9550fb6` (PR #72, integrada em `3b14d5b`) | 4/4 checks aprovados; sem medição de consumo antes e depois | Passar a ADOPTED após a referência à política apontar para a `main` |
+| Lia-Studio | público | ADOPTED | PR #6, integrada em `abaa4d4` | Gate local Windows: `python -m unittest discover -s tests -p "test_forge_animation.py"` (9 OK, código 0) e `node --test tests/test_forge_animation_webview.mjs` (3/3, código 0). Workflow só em PR e push na `main`, com cancelamento de run obsoleto | Medir execuções remotas numa janela comparável |
+| Lia-AgentHub | público | ADOPTED | PR #12 (`scripts/gate.ps1`) | `powershell -NoProfile -File scripts/gate.ps1 -PythonExe <python com pytest> -Receipt <recibo.json>`: documentação, compilação, pytest e varredura de segredos PASS, código 0, Windows/Python 3.12.10. `tests.yml` cancela run anterior da mesma PR e preserva os gatilhos | Medir execuções remotas numa janela comparável |
+| Stitch-Design-Hub | privado | ADOPTED | PR #1, integrada em `46277a2` | Sem workflow; gate local Windows `node --test tests/readonly-proxy.test.mjs` (11/11, código 0) | — |
 | Lia-Research | público | PENDING | — | Somente leitura; não dispara workflow de produto | Referência na próxima missão do projeto |
 
 ## Runners próprios

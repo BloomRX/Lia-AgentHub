@@ -28,6 +28,7 @@ pip install -e ".[dev]"
 | `python3 scripts/run_dev.py 8000` | Sobe escutando em `0.0.0.0` para preview |
 | `bash scripts/test.sh` | Roda a suíte inteira |
 | `bash scripts/validate.sh` | Docs + sintaxe + testes + varredura de segredos |
+| `pwsh -File scripts/gate.ps1` / `powershell -File scripts/gate.ps1` | Gate local no Windows com as quatro etapas. Use `-PythonExe` para escolher um Python com pytest e `-Receipt` para gravar o recibo JSON |
 | `python3 scripts/seed_demo.py` | Cria dados sintéticos para ver a interface |
 | `powershell scripts\build_windows.ps1` | Gera `dist\LiaAgentHub.exe` |
 
