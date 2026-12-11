@@ -24,6 +24,8 @@ from .app import AgentHub
 
 
 def _json(obj, *, compact: bool = False) -> None:
+    if sys.stdout is None:
+        return
     # Redirecionamentos no Windows podem usar uma página de código legada.
     print(json.dumps(
         obj, ensure_ascii=True, indent=None if compact else 2,
@@ -32,7 +34,8 @@ def _json(obj, *, compact: bool = False) -> None:
 
 
 def _erro(msg: str, codigo: int = 2) -> int:
-    print(f"erro: {msg}", file=sys.stderr)
+    if sys.stderr is not None:
+        print(f"erro: {msg}", file=sys.stderr)
     return codigo
 
 
@@ -635,6 +638,7 @@ def build_parser(prog: str = "lia-agenthub") -> argparse.ArgumentParser:
                    help="limite não negativo (padrão 20); código 2 se a cobertura não permitir confirmar o excesso")
     p.add_argument("agent_args", nargs=argparse.REMAINDER, help=argparse.SUPPRESS)
     p.set_defaults(func=cmd_diagnostico)
+    _higiene_parser(sub)
 
     p = sub.add_parser("validate", help="valida um caminho ou um id da biblioteca")
     p.add_argument("alvo")
@@ -685,6 +689,82 @@ def build_parser(prog: str = "lia-agenthub") -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_verify_package)
 
     return ap
+
+
+def _higiene_parser(sub) -> None:
+    p = sub.add_parser("higiene", help="executa um passe local de higiene operacional")
+    p.add_argument("--once", action="store_true", help="executa um único passe (padrão)")
+    p.add_argument("--json", action="store_true", help="emite uma linha de JSON")
+    p.add_argument("--limpar", action="store_true", help="encerra processos elegíveis")
+    p.add_argument("--dry-run", action="store_true", help="simula o encerramento")
+    p.add_argument("--dir-higiene", type=Path)
+    p.add_argument("--config", type=Path)
+    operacoes = p.add_mutually_exclusive_group()
+    operacoes.add_argument("--registrar", action="store_true")
+    operacoes.add_argument("--concluir", metavar="ID")
+    p.add_argument("--id")
+    p.add_argument("--dono")
+    p.add_argument("--raiz-pid", type=int)
+    p.add_argument("--lancador-pid", type=int)
+    p.add_argument("--saida")
+    p.add_argument("--autorizar-limpeza", action="store_true")
+    p.set_defaults(func=cmd_higiene)
+
+
+def cmd_higiene(args) -> int:
+    import os
+    import time
+
+    from .adapters import higiene, higiene_windows
+    from .adapters.paths_resolver import resolve_locations
+
+    pasta = args.dir_higiene
+    if pasta is None:
+        env = os.environ.get("LIA_HIGIENE_DIR")
+        pasta = (Path(env) if env else
+                 resolve_locations(Path(args.home) if args.home else None).cache / "higiene")
+    try:
+        with higiene.trava(pasta):
+            if args.registrar:
+                if args.limpar or args.dry_run or args.config:
+                    raise ValueError("Registro deve ser uma operação separada")
+                higiene.registrar(pasta, args.id, args.dono, args.raiz_pid, args.lancador_pid,
+                                   args.saida, args.autorizar_limpeza, higiene_windows.ler_criacao)
+            elif (any(arg is not None for arg in (args.id, args.dono, args.raiz_pid,
+                                                  args.lancador_pid, args.saida))
+                  or args.autorizar_limpeza):
+                raise ValueError("Opções de registro exigem --registrar")
+            elif args.concluir is not None:
+                if args.limpar or args.config:
+                    raise ValueError("Conclusão deve ser uma operação separada")
+                higiene.concluir(pasta, args.concluir)
+            else:
+                resumo, codigo = higiene.executar(
+                    pasta, args.config, higiene_windows.coletar, higiene_windows.terminar,
+                    limpar=args.limpar, dry_run=args.dry_run)
+                return _higiene_saida(args, resumo, codigo)
+            resumo, _, _ = higiene.avaliar(higiene.Snapshot(time.time()))
+            resumo["contagens"]["registros_atualizados"] = 1
+            higiene.gravar_log(pasta, resumo)
+            return _higiene_saida(args, resumo, 0)
+    except (OSError, ValueError, TypeError, KeyError, OverflowError):
+        snap = higiene.Snapshot(time.time(), falhas=("higiene_indisponivel",))
+        resumo, _, _ = higiene.avaliar(snap, limpar=args.limpar, dry_run=args.dry_run)
+        higiene.decidir_alerta(resumo, {}, higiene.PADROES)
+        # Um erro externo à trava não abre o log de outro passe.
+        if not args.json and sys.stderr is not None:
+            _erro("Não foi possível executar a higiene. Verifique a trava, os argumentos e os arquivos locais")
+        return _higiene_saida(args, resumo, 2)
+
+
+def _higiene_saida(args, resumo, codigo):
+    if args.json:
+        _json(resumo, compact=True)
+    elif sys.stdout is not None:
+        print(f"Higiene {resumo['estado']}, "
+              f"{resumo['contagens']['candidatos_limpeza']} candidato(s), "
+              f"{resumo['recuperado']['processos']} processo(s) encerrado(s)")
+    return codigo
 
 
 def _execution_parser(sub) -> None:

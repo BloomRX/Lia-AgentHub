@@ -306,7 +306,7 @@ def _windows_process_snapshot(kernel) -> list[_WindowsProcess]:
         _winapi.CloseHandle(snapshot)
 
 
-def _windows_creation_time_reader(kernel):
+def _windows_process_times_reader(kernel):
     from ctypes import POINTER, byref
     from ctypes.wintypes import BOOL, FILETIME, HANDLE
 
@@ -316,16 +316,29 @@ def _windows_creation_time_reader(kernel):
                               filetime_pointer, filetime_pointer)
     process_times.restype = BOOL
 
-    def created_at(handle: int) -> int | None:
+    def ticks(value: FILETIME) -> int:
+        return (value.dwHighDateTime << 32) | value.dwLowDateTime
+
+    def read_times(handle: int) -> tuple[int, int] | None:
         created, exited, kernel_time, user_time = (FILETIME() for _ in range(4))
         if process_times(handle, byref(created), byref(exited), byref(kernel_time), byref(user_time)):
-            return (created.dwHighDateTime << 32) | created.dwLowDateTime
+            return ticks(created), ticks(kernel_time) + ticks(user_time)
         return None
+
+    return read_times
+
+
+def _windows_creation_time_reader(kernel):
+    read_times = _windows_process_times_reader(kernel)
+
+    def created_at(handle: int) -> int | None:
+        times = read_times(handle)
+        return times[0] if times is not None else None
 
     return created_at
 
 
-def _windows_console_snapshot() -> tuple[list[_WindowsProcess], dict[int, int], set[int], int]:
+def _windows_console_snapshot(amostrar=None, clientes=None) -> tuple[list[_WindowsProcess], dict[int, int], set[int], int]:
     import _winapi
     from ctypes import POINTER, WinDLL, byref, c_size_t, c_void_p, sizeof
     from ctypes.wintypes import HANDLE, LONG, ULONG
@@ -350,12 +363,16 @@ def _windows_console_snapshot() -> tuple[list[_WindowsProcess], dict[int, int], 
         try:
             if (created := created_at(handle)) is not None:
                 creation_times[process.pid] = created
+                if amostrar is not None:
+                    amostrar(process, handle, created)
             host = c_size_t()  # ULONG_PTR
             if query_info(handle, 49, byref(host), sizeof(host), None) >= 0:
                 queried += 1
                 host_pid = host.value & ~3  # ProcessConsoleHostProcess traz flags nos 2 bits baixos.
                 if host_pid:
                     hosts_with_clients.add(host_pid)
+                    if clientes is not None:
+                        clientes.setdefault(host_pid, set()).add(process.pid)
         finally:
             _winapi.CloseHandle(handle)
     return processes, creation_times, hosts_with_clients, queried
@@ -374,7 +391,7 @@ def _windows_dcomlaunch_pid() -> int | None:
     return (int(match[1]) or None) if match else None
 
 
-def _windows_free_ram_gb() -> float:
+def _windows_ram() -> tuple[float, float]:
     from ctypes import (POINTER, Structure, WinDLL, WinError, byref, c_ulonglong,
                         get_last_error, sizeof)
     from ctypes.wintypes import BOOL, DWORD
@@ -392,7 +409,30 @@ def _windows_free_ram_gb() -> float:
     memory = MemoryStatus(dwLength=sizeof(MemoryStatus))
     if not memory_status(byref(memory)):
         raise OSError(f"GlobalMemoryStatusEx: {WinError(get_last_error())}")
-    return memory.ullAvailPhys / (1024 ** 3)
+    return memory.ullAvailPhys / (1024 ** 3), float(memory.dwMemoryLoad)
+
+
+def _console_suspect_pids(processes, creation_times, hosts_with_clients) -> tuple[set[int], set[int]]:
+
+    def parent_pid_reused(process: _WindowsProcess) -> bool:
+        parent_created = creation_times.get(process.parent_pid)
+        child_created = creation_times.get(process.pid)
+        return (parent_created is not None and child_created is not None
+                and parent_created > child_created)
+
+    pids = {process.pid for process in processes}
+    parents = {process.parent_pid for process in processes if not parent_pid_reused(process)}
+    without_client = {process.pid for process in processes
+                      if process.name == "openconsole.exe"
+                      and process.pid not in hosts_with_clients and process.pid not in parents}
+    orphans = {process.pid for process in processes if process.name == "conhost.exe"
+               and process.pid not in hosts_with_clients
+               and (process.parent_pid not in pids or parent_pid_reused(process))}
+    return without_client, orphans
+
+
+def _windows_free_ram_gb() -> float:
+    return _windows_ram()[0]
 
 
 def probe_consoles(limit: int = 20) -> ConsoleProbeResult:
@@ -405,22 +445,11 @@ def probe_consoles(limit: int = 20) -> ConsoleProbeResult:
     except OSError as exc:
         return ConsoleProbeResult(False, limite=limit, reason=str(exc))
     dcom_pid = _windows_dcomlaunch_pid()
-
-    def parent_pid_reused(process: _WindowsProcess) -> bool:
-        parent_created = creation_times.get(process.parent_pid)
-        child_created = creation_times.get(process.pid)
-        return (parent_created is not None and child_created is not None
-                and parent_created > child_created)
-
-    pids = {process.pid for process in processes}
-    parents = {process.parent_pid for process in processes if not parent_pid_reused(process)}
     openconsoles = [process for process in processes if process.name == "openconsole.exe"]
     conhosts = [process for process in processes if process.name == "conhost.exe"]
-    without_client = sum(process.pid not in hosts_with_clients and process.pid not in parents
-                         for process in openconsoles)
-    orphans = sum(process.pid not in hosts_with_clients
-                  and (process.parent_pid not in pids or parent_pid_reused(process))
-                  for process in conhosts)
+    console_pids, orphan_pids = _console_suspect_pids(processes, creation_times, hosts_with_clients)
+    without_client, orphans = len(console_pids), len(orphan_pids)
+    pids = {process.pid for process in processes}
     unqueried = len(pids - {0}) - queried
     suspects = without_client + orphans
     exceeds = suspects > limit
