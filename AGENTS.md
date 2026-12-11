@@ -23,6 +23,7 @@ Antes de alterar UI/UX, consulte o [manifesto canônico do Stitch Design Hub](ht
 3. `docs/PHASE-0-ARENA-BRIEF.md`
 4. `docs/DECISION-REGISTER.md`
 5. `docs/BRANCH-AND-RELEASE-FLOW.md`
+6. `docs/operations/LOCAL-FIRST-CI-CD.md` (antes de executar testes, builds, publicação ou CI)
 
 ## Restrições para missões de pesquisa
 
@@ -115,3 +116,7 @@ Diretriz obrigatória para desenvolvimento, QA e operação dos agentes nos proj
 ### Verificação e distribuição
 
 No checkpoint, confirme a referência canônica nos consumidores, os dados exclusivos preservados, os temporários próprios encerrados, as evidências mínimas e a ausência de novas cópias integrais injustificadas. Execute as limpezas comprovadamente seguras antes de fechar a missão. Use as verificações existentes e fixtures pequenas, incluindo um destino de junction que deve permanecer intacto. Registre o que foi executado, o que ficou bloqueado e como recuperar o estado. Instruções e Skills consumidoras apontam para esta seção e mantêm apenas as adaptações do seu fluxo.
+
+## CI/CD local-first e orçamento de execução
+
+Diretriz comum para agentes e consumidores: consulte a [política de CI/CD local-first](docs/operations/LOCAL-FIRST-CI-CD.md) antes de planejar validações. Priorize testes e builds locais, evite repetição de workflows, preserve gates obrigatórios e checkpoints recuperáveis, e não autorize gastos adicionais. Runners próprios exigem isolamento comprovado e autorização específica; nunca exponha o host pessoal a PRs não confiáveis. Em bloqueio externo, registre a causa e avance frentes independentes. Reutilize evidências somente quando revisão, entradas, ambiente e gate forem compatíveis. O Hub governa e distribui; os hosts conservam autoridade de execução. Os consumidores devem referenciar a política por revisão e devolver recibos de adoção, conforme a seção 6. Não presuma adoção automática.

@@ -126,6 +126,8 @@ Três que merecem destaque porque a pesquisa mostrou que são fáceis de perder:
 
 ### Operações
 
+- [CI/CD local-first e orçamento de execução](docs/operations/LOCAL-FIRST-CI-CD.md) — política compartilhada para agentes e consumidores, com adoção rastreável, gates preservados e segurança de runners.
+
 - [Git como fonte de verdade e retenção mínima](AGENTS.md#git-como-fonte-de-verdade-e-retenção-mínima) — diretriz operacional comum para agentes da Lia e projetos consumidores da Bloom Studios.
 - [Relatório de conclusão funcional](docs/operations/FUNCTIONAL-COMPLETION-REPORT.md) — M1–M8 com classe, evidência e comandos
 - [Checklist de prontidão](docs/operations/PRODUCT-READINESS-CHECKLIST.md) — o que está pronto, para quê, e o que nunca deve ser verdade
