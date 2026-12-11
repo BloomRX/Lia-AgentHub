@@ -1,0 +1,154 @@
+{
+  "evidence": "EXECUTED",
+  "measuredAtUtc": "2026-12-11T10:52:19+00:00",
+  "baseCommit": "952b6adfda23ab39fccdcff7e4cf954548f006ec",
+  "revision": "working tree on top of baseCommit",
+  "python": "3.11.0",
+  "platform": "Windows-10-10.0.26200-SP0",
+  "repetitionsPerMode": 9,
+  "scope": "API calls in one process, alternating order; fixture setup, process startup and JSON encoding excluded from timings",
+  "jsonByteScope": "ASCII JSON with CLI formatting and one LF per response, computed outside timings",
+  "packageBytes": 3150932,
+  "packageSha256": "79c9dcab48437e657036987c7f49d269cff7c3a167784197f5c629b8f32de288",
+  "treeSha256": "5b5e6726bfae6c30a2e42250eb4256747e2461e035af8110f1b8bdad75ffd33d",
+  "runs": {
+    "1": {
+      "members": [
+        "SKILL.md"
+      ],
+      "before": {
+        "calls": 1,
+        "availabilityChecks": 1,
+        "packageVerifications": 1,
+        "contextBytesReturned": 58,
+        "jsonBytesReturned": 364,
+        "medianWallMs": 67.744,
+        "wallMsSamples": [
+          73.577,
+          53.101,
+          69.582,
+          50.664,
+          67.744,
+          55.805,
+          68.115,
+          95.979,
+          62.041
+        ]
+      },
+      "after": {
+        "calls": 1,
+        "availabilityChecks": 1,
+        "packageVerifications": 1,
+        "contextBytesReturned": 58,
+        "jsonBytesReturned": 446,
+        "medianWallMs": 67.2,
+        "wallMsSamples": [
+          63.328,
+          55.469,
+          73.416,
+          62.9,
+          67.2,
+          66.679,
+          85.481,
+          78.238,
+          77.183
+        ]
+      }
+    },
+    "3": {
+      "members": [
+        "SKILL.md",
+        "references/guia.md",
+        "references/trecho-0.txt"
+      ],
+      "before": {
+        "calls": 3,
+        "availabilityChecks": 3,
+        "packageVerifications": 3,
+        "contextBytesReturned": 115,
+        "jsonBytesReturned": 1071,
+        "medianWallMs": 248.683,
+        "wallMsSamples": [
+          316.348,
+          242.778,
+          248.683,
+          261.937,
+          260.954,
+          225.867,
+          234.859,
+          258.531,
+          233.077
+        ]
+      },
+      "after": {
+        "calls": 1,
+        "availabilityChecks": 1,
+        "packageVerifications": 1,
+        "contextBytesReturned": 115,
+        "jsonBytesReturned": 872,
+        "medianWallMs": 88.135,
+        "wallMsSamples": [
+          99.118,
+          91.015,
+          103.266,
+          99.015,
+          70.55,
+          75.701,
+          71.096,
+          88.135,
+          87.149
+        ]
+      }
+    },
+    "8": {
+      "members": [
+        "SKILL.md",
+        "references/guia.md",
+        "references/trecho-0.txt",
+        "references/trecho-1.txt",
+        "references/trecho-2.txt",
+        "references/trecho-3.txt",
+        "references/trecho-4.txt",
+        "references/trecho-5.txt"
+      ],
+      "before": {
+        "calls": 8,
+        "availabilityChecks": 8,
+        "packageVerifications": 8,
+        "contextBytesReturned": 275,
+        "jsonBytesReturned": 2851,
+        "medianWallMs": 540.225,
+        "wallMsSamples": [
+          618.818,
+          585.49,
+          540.225,
+          551.03,
+          529.759,
+          563.036,
+          537.057,
+          516.645,
+          529.767
+        ]
+      },
+      "after": {
+        "calls": 1,
+        "availabilityChecks": 1,
+        "packageVerifications": 1,
+        "contextBytesReturned": 275,
+        "jsonBytesReturned": 1947,
+        "medianWallMs": 70.265,
+        "wallMsSamples": [
+          83.088,
+          69.287,
+          63.449,
+          65.063,
+          76.856,
+          78.409,
+          70.265,
+          72.097,
+          67.567
+        ]
+      }
+    }
+  }
+}
