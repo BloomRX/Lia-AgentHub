@@ -1,0 +1,367 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "higiene-resumo-v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "v",
+    "ts",
+    "host_ok",
+    "estado",
+    "modo",
+    "recursos",
+    "contagens",
+    "acoes",
+    "recuperado",
+    "anomalias",
+    "relatado_apenas"
+  ],
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "ts": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "host_ok": {
+      "type": "boolean"
+    },
+    "estado": {
+      "enum": [
+        "ok",
+        "atencao",
+        "alerta"
+      ]
+    },
+    "modo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "limpar",
+        "dry_run"
+      ],
+      "properties": {
+        "limpar": {
+          "type": "boolean"
+        },
+        "dry_run": {
+          "type": "boolean"
+        }
+      }
+    },
+    "recursos": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ram_livre_gb",
+        "ram_uso_pct",
+        "cpu_pct",
+        "vram_gb",
+        "vram_motivo",
+        "disco"
+      ],
+      "properties": {
+        "ram_livre_gb": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "ram_uso_pct": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 100
+        },
+        "cpu_pct": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 100
+        },
+        "vram_gb": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "vram_motivo": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "disco": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "unidade",
+              "livre_gb"
+            ],
+            "properties": {
+              "unidade": {
+                "type": "string"
+              },
+              "livre_gb": {
+                "type": "number",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      }
+    },
+    "contagens": {
+      "type": "object",
+      "required": [
+        "processos",
+        "processos_sem_consulta",
+        "candidatos_limpeza"
+      ],
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "acoes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "categoria",
+          "pid",
+          "nome",
+          "acao",
+          "justificativa",
+          "resultado",
+          "recuperado_mb"
+        ],
+        "properties": {
+          "categoria": {
+            "type": "string"
+          },
+          "pid": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "nome": {
+            "type": "string"
+          },
+          "acao": {
+            "enum": [
+              "candidato",
+              "simular",
+              "encerrar"
+            ]
+          },
+          "justificativa": {
+            "type": "string"
+          },
+          "resultado": {
+            "enum": [
+              "observado",
+              "encerraria",
+              "encerrado",
+              "limite_excedido",
+              "acesso_negado",
+              "condicao_mudou",
+              "erro"
+            ]
+          },
+          "recuperado_mb": {
+            "type": "number",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "recuperado": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "processos",
+        "ram_mb"
+      ],
+      "properties": {
+        "processos": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "ram_mb": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "anomalias": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "codigo",
+          "severidade",
+          "resumo",
+          "qtd"
+        ],
+        "properties": {
+          "codigo": {
+            "type": "string"
+          },
+          "severidade": {
+            "enum": [
+              "info",
+              "aviso",
+              "critico"
+            ]
+          },
+          "resumo": {
+            "type": "string"
+          },
+          "qtd": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      }
+    },
+    "relatado_apenas": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "temporarios",
+        "caches",
+        "worktrees"
+      ],
+      "properties": {
+        "temporarios": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "caminho",
+              "bytes",
+              "entradas",
+              "antigos",
+              "parcial",
+              "idade_dias"
+            ],
+            "properties": {
+              "caminho": {
+                "type": "string"
+              },
+              "bytes": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "entradas": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "antigos": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "parcial": {
+                "type": "boolean"
+              },
+              "idade_dias": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "caches": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "caminho",
+              "bytes",
+              "entradas",
+              "antigos",
+              "parcial",
+              "idade_dias"
+            ],
+            "properties": {
+              "caminho": {
+                "type": "string"
+              },
+              "bytes": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "entradas": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "antigos": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "parcial": {
+                "type": "boolean"
+              },
+              "idade_dias": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "worktrees": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "caminho",
+              "idade_dias",
+              "alteracoes"
+            ],
+            "properties": {
+              "caminho": {
+                "type": "string"
+              },
+              "idade_dias": {
+                "type": "number",
+                "minimum": 0
+              },
+              "alteracoes": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      }
+    },
+    "desde": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "resolvido_em": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}
