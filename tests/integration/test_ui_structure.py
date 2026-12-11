@@ -55,6 +55,14 @@ def test_classes_usadas_no_js_tem_regra_css():
     assert not faltando, f"classes sem regra CSS: {faltando}"
 
 
+def test_row_com_hidden_fica_escondida():
+    assert re.search(r"\.row\[hidden\]\s*\{\s*display:\s*none", read("app.css"))
+
+
+def test_cartao_clicavel_define_cor_do_texto():
+    assert re.search(r"\.card\.click\s*\{[^}]*color:\s*var\(--fg\)", read("app.css"))
+
+
 def test_nenhum_id_repetido_no_html():
     todos = re.findall(r'id="([^"]+)"', read("index.html"))
     repetidos = {i for i in todos if todos.count(i) > 1}
