@@ -41,7 +41,7 @@ parcial.write_text(json.dumps([os.getpid(), ler_criacao(os.getpid())]), encoding
 parcial.replace(arquivo)
 if filho:
     startup = subprocess.STARTUPINFO(dwFlags=subprocess.STARTF_USESHOWWINDOW, wShowWindow=0)
-    subprocess.Popen([sys.executable, "-B", __file__, pasta, *filho],
+    subprocess.Popen([sys._base_executable, "-B", __file__, pasta, *filho],
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                      creationflags=subprocess.CREATE_NEW_CONSOLE, startupinfo=startup)
 time.sleep(120)
@@ -75,9 +75,10 @@ time.sleep(120)
         return _winapi.WaitForSingleObject(handle, 0) == _winapi.WAIT_TIMEOUT
 
     try:
+        # Use o interpretador base em toda a árvore para evitar que o launcher do venv compartilhe o console.
         for cadeia in (("lancador", "raiz", "neto"), ("solto",), ("sem-autorizacao",), ("outro-dono",)):
             inicial.append(subprocess.Popen(
-                [sys.executable, "-B", str(script), str(tmp_path), *cadeia], stdin=subprocess.DEVNULL,
+                [sys._base_executable, "-B", str(script), str(tmp_path), *cadeia], stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env, startupinfo=startup,
                 creationflags=subprocess.CREATE_NEW_CONSOLE))
         prazo = time.monotonic() + 15

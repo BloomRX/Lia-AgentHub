@@ -23,6 +23,8 @@ python -m lia_agenthub higiene --limpar --json
 
 A CLI consulta a criação de cada PID no SO. O ID é único por diretório, aceita letras ASCII, números, hífen e sublinhado e tem limite de 100 caracteres. A conclusão é idempotente. Ela registra a hora original de conclusão e a graça se aplica ao próximo passe de limpeza elegível.
 
+Para workers Python em um venv no Windows, registre em `raiz_pid` o PID do interpretador real. O PID do launcher do venv identifica um processo distinto.
+
 Alethe e Studio também podem gravar atomicamente `registro/<id>.json` ao iniciar o worker, com os mesmos campos:
 
 ```json
