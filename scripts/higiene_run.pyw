@@ -18,6 +18,6 @@ if __name__ == "__main__":
             if sys.stderr is None:
                 pilha.enter_context(redirect_stderr(descarte))
 
-        from lia_agenthub.cli import main
+        from lia_agenthub.__main__ import main
 
         raise SystemExit(main(["higiene", *sys.argv[1:]]))
