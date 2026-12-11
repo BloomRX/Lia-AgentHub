@@ -105,7 +105,7 @@ def _open_view(url: str, hub: AgentHub, log: logging.Logger) -> bool:
 #: para `cli.main` em vez de tentar abrir janela. Sem isso, `lia-agenthub
 #: validate x` seria interpretado como caminho e falharia de forma confusa.
 SUBCOMANDOS = {"diagnostico", "validate", "pack", "export", "index", "inventory",
-               "skill", "verify-package", "execution", "envelope", "higiene"}
+               "skill", "verify-package", "execution", "envelope", "higiene", "assets"}
 
 
 def _despachar_cli(argv: list[str]) -> int | None:

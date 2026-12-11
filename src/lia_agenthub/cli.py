@@ -671,6 +671,9 @@ def build_parser(prog: str = "lia-agenthub") -> argparse.ArgumentParser:
 
     _skill_parser(sub)
     _execution_parser(sub)
+    from .cli_assets import _assets_parser
+
+    _assets_parser(sub)
 
     from .domain.output_envelope import DEFAULT_MAX_BYTES
 
