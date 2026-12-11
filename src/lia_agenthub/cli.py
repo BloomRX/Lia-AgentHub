@@ -42,6 +42,16 @@ def _hub(args) -> AgentHub:
 
 
 # --------------------------------------------------------------------------
+def _parse_console_limit(value: str) -> int:
+    try:
+        limit = int(value)
+    except ValueError:
+        limit = -1
+    if limit < 0:
+        raise argparse.ArgumentTypeError("informe um número inteiro não negativo.")
+    return limit
+
+
 def cmd_diagnostico(args) -> int:
     from dataclasses import asdict
 
@@ -77,7 +87,12 @@ def cmd_diagnostico(args) -> int:
         probes["consoles"] = asdict(consoles)
         if consoles.available:
             del probes["consoles"]["reason"]
-    status = int(consoles is not None and consoles.acima_do_limite)
+    status = 0
+    if consoles is not None:
+        if consoles.acima_do_limite is True:
+            status = 1
+        elif consoles.available and consoles.acima_do_limite is None:
+            status = 2
     if probes:
         if args.json:
             _json(probes)
@@ -94,11 +109,16 @@ def cmd_diagnostico(args) -> int:
         if consoles is not None:
             if consoles.available:
                 dcom = consoles.openconsole_dcom if consoles.openconsole_dcom is not None else "indisponível"
-                above_limit = "sim" if consoles.acima_do_limite else "não"
+                above_limit = {True: "sim", False: "não", None: "indeterminado"}[consoles.acima_do_limite]
+                without_client = (consoles.openconsole_sem_cliente if consoles.openconsole_sem_cliente is not None
+                                  else "indeterminado")
+                orphans = consoles.conhost_orfao if consoles.conhost_orfao is not None else "indeterminado"
                 print(f"Consoles | processos {consoles.processes} | OpenConsole {consoles.openconsole} "
-                      f"(DcomLaunch {dcom}, sem cliente {consoles.openconsole_sem_cliente}) | "
-                      f"conhost {consoles.conhost} (órfãos {consoles.conhost_orfao}) | "
-                      f"RAM livre {consoles.ram_livre_gb:.2f} GB | limite {consoles.limite} "
+                      f"(DcomLaunch {dcom}, sem cliente {without_client}) | "
+                      f"conhost {consoles.conhost} (órfãos {orphans}) | "
+                      f"consultados {consoles.processos_consultados} | sem consulta {consoles.processos_sem_consulta} | "
+                      f"suspeitos {consoles.suspeitos} | RAM livre {consoles.ram_livre_gb:.2f} GiB | "
+                      f"limite {consoles.limite} "
                       f"(excedido {above_limit})")
             else:
                 print(f"Consoles indisponível. {consoles.reason}")
@@ -611,8 +631,8 @@ def build_parser(prog: str = "lia-agenthub") -> argparse.ArgumentParser:
                    help="executa um smoke de subagente que pode consumir cota (argumentos após --)")
     p.add_argument("--consoles", action="store_true",
                    help="conta hosts de console sem clientes e mede a RAM livre no Windows")
-    p.add_argument("--limite-consoles", metavar="N", type=int, default=20,
-                   help="limite para a soma de OpenConsole sem cliente e conhost órfão (padrão 20)")
+    p.add_argument("--limite-consoles", metavar="N", type=_parse_console_limit, default=20,
+                   help="limite não negativo (padrão 20); código 2 se a cobertura não permitir confirmar o excesso")
     p.add_argument("agent_args", nargs=argparse.REMAINDER, help=argparse.SUPPRESS)
     p.set_defaults(func=cmd_diagnostico)
 

@@ -246,9 +246,12 @@ class ConsoleProbeResult:
     openconsole_sem_cliente: int | None = None
     conhost: int | None = None
     conhost_orfao: int | None = None
+    processos_consultados: int | None = None
+    processos_sem_consulta: int | None = None
+    suspeitos: int | None = None
     ram_livre_gb: float | None = None
     limite: int = 20
-    acima_do_limite: bool = False
+    acima_do_limite: bool | None = None
     reason: str = ""
 
 
@@ -322,7 +325,7 @@ def _windows_creation_time_reader(kernel):
     return created_at
 
 
-def _windows_console_snapshot() -> tuple[list[_WindowsProcess], dict[int, int], set[int]]:
+def _windows_console_snapshot() -> tuple[list[_WindowsProcess], dict[int, int], set[int], int]:
     import _winapi
     from ctypes import POINTER, WinDLL, byref, c_size_t, c_void_p, sizeof
     from ctypes.wintypes import HANDLE, LONG, ULONG
@@ -336,7 +339,10 @@ def _windows_console_snapshot() -> tuple[list[_WindowsProcess], dict[int, int], 
 
     creation_times = {}
     hosts_with_clients = set()
+    queried = 0
     for process in processes:
+        if process.pid == 0:  # Processo ocioso do sistema.
+            continue
         try:
             handle = _winapi.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, process.pid)
         except OSError:
@@ -346,12 +352,13 @@ def _windows_console_snapshot() -> tuple[list[_WindowsProcess], dict[int, int], 
                 creation_times[process.pid] = created
             host = c_size_t()  # ULONG_PTR
             if query_info(handle, 49, byref(host), sizeof(host), None) >= 0:
+                queried += 1
                 host_pid = host.value & ~3  # ProcessConsoleHostProcess traz flags nos 2 bits baixos.
                 if host_pid:
                     hosts_with_clients.add(host_pid)
         finally:
             _winapi.CloseHandle(handle)
-    return processes, creation_times, hosts_with_clients
+    return processes, creation_times, hosts_with_clients, queried
 
 
 def _windows_dcomlaunch_pid() -> int | None:
@@ -393,7 +400,7 @@ def probe_consoles(limit: int = 20) -> ConsoleProbeResult:
     if sys.platform != "win32":
         return ConsoleProbeResult(False, limite=limit, reason="Sonda disponível somente no Windows.")
     try:
-        processes, creation_times, hosts_with_clients = _windows_console_snapshot()
+        processes, creation_times, hosts_with_clients, queried = _windows_console_snapshot()
         free_ram = _windows_free_ram_gb()
     except OSError as exc:
         return ConsoleProbeResult(False, limite=limit, reason=str(exc))
@@ -414,18 +421,24 @@ def probe_consoles(limit: int = 20) -> ConsoleProbeResult:
     orphans = sum(process.pid not in hosts_with_clients
                   and (process.parent_pid not in pids or parent_pid_reused(process))
                   for process in conhosts)
+    unqueried = len(pids - {0}) - queried
+    suspects = without_client + orphans
+    exceeds = suspects > limit
     return ConsoleProbeResult(
         available=True,
         processes=len(processes),
         openconsole=len(openconsoles),
         openconsole_dcom=(sum(process.parent_pid == dcom_pid for process in openconsoles)
                           if dcom_pid is not None else None),
-        openconsole_sem_cliente=without_client,
+        openconsole_sem_cliente=without_client if not unqueried or without_client == 0 else None,
         conhost=len(conhosts),
-        conhost_orfao=orphans,
+        conhost_orfao=orphans if not unqueried or orphans == 0 else None,
+        processos_consultados=queried,
+        processos_sem_consulta=unqueried,
+        suspeitos=suspects,
         ram_livre_gb=free_ram,
         limite=limit,
-        acima_do_limite=without_client + orphans > limit,
+        acima_do_limite=exceeds if not unqueried or not exceeds else None,
     )
 
 

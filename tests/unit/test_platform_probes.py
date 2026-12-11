@@ -89,7 +89,7 @@ def console_snapshot(monkeypatch):
     creation_times = {8: 12, 24: 10, 40: 15, 48: 11}
     monkeypatch.setattr(platform_check.sys, "platform", "win32")
     monkeypatch.setattr(platform_check, "_windows_console_snapshot",
-                        lambda: (processes, creation_times, {12, 28}))
+                        lambda: (processes, creation_times, {12, 28}, 12))
     monkeypatch.setattr(platform_check, "_windows_dcomlaunch_pid", lambda: 4)
     monkeypatch.setattr(platform_check, "_windows_free_ram_gb", lambda: 8.5)
 
@@ -98,6 +98,7 @@ def test_probe_consoles_counts_snapshot(console_snapshot):
     assert asdict(probe_consoles()) == {
         "available": True, "processes": 12, "openconsole": 3, "openconsole_dcom": 3,
         "openconsole_sem_cliente": 1, "conhost": 4, "conhost_orfao": 2,
+        "processos_consultados": 12, "processos_sem_consulta": 0, "suspeitos": 3,
         "ram_livre_gb": 8.5, "limite": 20, "acima_do_limite": False, "reason": "",
     }
 
@@ -127,11 +128,40 @@ def test_diagnostico_console_limit(console_snapshot, monkeypatch, capsys, limit_
         assert json.loads(output.out) == {"consoles": {
             "available": True, "processes": 12, "openconsole": 3, "openconsole_dcom": None,
             "openconsole_sem_cliente": 1, "conhost": 4, "conhost_orfao": 2,
+            "processos_consultados": 12, "processos_sem_consulta": 0, "suspeitos": 3,
             "ram_livre_gb": 8.5, "limite": limit, "acima_do_limite": bool(status),
         }}
     else:
         assert len(output.out.splitlines()) == 1
         assert f"limite {limit} (excedido {'sim' if status else 'não'})" in output.out
+
+
+@pytest.mark.parametrize(("limit", "expected_status", "above_limit"), [(2, 2, None), (3, 0, False)])
+def test_diagnostico_console_incomplete_coverage(console_snapshot, monkeypatch, capsys,
+                                                  limit, expected_status, above_limit):
+    processes, creation_times, clients, _ = platform_check._windows_console_snapshot()
+    monkeypatch.setattr(platform_check, "_windows_console_snapshot",
+                        lambda: (processes, creation_times, clients, 11))
+    assert main(["diagnostico", "--consoles", "--limite-consoles", str(limit), "--json"]) == expected_status
+    result = json.loads(capsys.readouterr().out)["consoles"]
+    assert result["processos_consultados"] == 11
+    assert result["processos_sem_consulta"] == 1
+    assert result["openconsole_sem_cliente"] is None
+    assert result["conhost_orfao"] is None
+    assert result["suspeitos"] == 3
+    assert result["acima_do_limite"] is above_limit
+
+
+@pytest.mark.parametrize("value", ["-1", "abc"])
+def test_diagnostico_console_rejects_invalid_limit(monkeypatch, capsys, value):
+    def unexpected_probe(*args):
+        pytest.fail("A sonda foi executada com um limite inv\u00e1lido")
+
+    monkeypatch.setattr(platform_check, "probe_consoles", unexpected_probe)
+    with pytest.raises(SystemExit) as exc:
+        main(["diagnostico", "--consoles", "--limite-consoles", value])
+    assert exc.value.code == 2
+    assert "inteiro" in capsys.readouterr().err
 
 
 @pytest.fixture
