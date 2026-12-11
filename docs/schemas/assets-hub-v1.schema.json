@@ -1,0 +1,229 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Lia Agent Hub Asset Bank v1 — CLI JSON",
+  "oneOf": [
+    {"$ref": "#/$defs/call"},
+    {"$ref": "#/$defs/operator"},
+    {"$ref": "#/$defs/callSuccess"},
+    {"$ref": "#/$defs/operatorSuccess"},
+    {"$ref": "#/$defs/failure"}
+  ],
+  "$defs": {
+    "token": {"type": "string", "pattern": "^[A-Za-z0-9_-]{43}$"},
+    "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "ref": {"type": "string", "pattern": "^[a-z][a-z0-9-]{1,31}:[^\\u0000-\\u001F\\u007F]{1,200}$"},
+    "scope": {"enum": ["assets.query", "assets.download", "assets.import"]},
+    "operation": {"enum": ["providers", "search", "preview", "get", "acquire", "validate", "promote"]},
+    "search": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "text": {"type": "string", "maxLength": 200},
+        "filters": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {"type": "string"},
+            "format": {"type": "string"},
+            "provider": {"type": "string"},
+            "licenseStatus": {"type": "string"},
+            "license": {"type": "string"},
+            "cached": {"type": "boolean"},
+            "tags": {"type": "array", "items": {"type": "string"}}
+          }
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 10,
+          "description": "O Hub reduz o valor encaminhado ao Forge a no máximo 25."
+        },
+        "cursor": {"type": "string"}
+      }
+    },
+    "call": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "schemaVersion": {"const": 1},
+        "token": {"$ref": "#/$defs/token"},
+        "op": {"$ref": "#/$defs/operation"},
+        "req": {"type": "object"}
+      },
+      "required": ["schemaVersion", "token", "op", "req"],
+      "oneOf": [
+        {
+          "properties": {
+            "op": {"const": "providers"},
+            "req": {"type": "object", "additionalProperties": false, "properties": {}}
+          }
+        },
+        {"properties": {"op": {"const": "search"}, "req": {"$ref": "#/$defs/search"}}},
+        {
+          "properties": {
+            "op": {"const": "preview"},
+            "req": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {"ref": {"$ref": "#/$defs/ref"}},
+              "required": ["ref"]
+            }
+          }
+        },
+        {
+          "properties": {
+            "op": {"const": "get"},
+            "req": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {"ref": {"$ref": "#/$defs/ref"}},
+                  "required": ["ref"]
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {"sha256": {"$ref": "#/$defs/sha256"}},
+                  "required": ["sha256"]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "op": {"const": "acquire"},
+            "req": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {"ref": {"$ref": "#/$defs/ref"}, "expectedSha256": {"$ref": "#/$defs/sha256"}},
+              "required": ["ref"]
+            }
+          }
+        },
+        {
+          "properties": {
+            "op": {"const": "validate"},
+            "req": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "sha256": {"$ref": "#/$defs/sha256"},
+                "verbosity": {"enum": ["min", "full"], "default": "min"}
+              },
+              "required": ["sha256"]
+            }
+          }
+        },
+        {
+          "properties": {
+            "op": {"const": "promote"},
+            "req": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {"sha256": {"$ref": "#/$defs/sha256"}},
+              "required": ["sha256"]
+            }
+          }
+        }
+      ]
+    },
+    "operator": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {"operatorToken": {"$ref": "#/$defs/token"}},
+      "required": ["operatorToken"]
+    },
+    "callSuccess": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ok": {"const": true},
+        "op": {"$ref": "#/$defs/operation"},
+        "result": {
+          "type": "object",
+          "description": "Projeção dos campos públicos da resposta Forge v1 correspondente à operação."
+        },
+        "truncated": {"const": true},
+        "omitted": {"type": "integer", "minimum": 0}
+      },
+      "required": ["ok", "op", "result"],
+      "dependentRequired": {"truncated": ["omitted"], "omitted": ["truncated"]}
+    },
+    "operatorSuccess": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ok": {"const": true},
+        "result": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "grantId": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
+                "consumer": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"},
+                "scopes": {"type": "array", "items": {"$ref": "#/$defs/scope"}, "minItems": 1, "uniqueItems": true},
+                "expiresAt": {"type": "number"},
+                "remote": {"const": "free-game-assets"}
+              },
+              "required": ["grantId", "consumer", "scopes", "expiresAt"]
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {"grantId": {"type": "string", "pattern": "^[a-f0-9]{32}$"}, "revoked": {"const": true}},
+              "required": ["grantId", "revoked"]
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "grants": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "grantId": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
+                      "consumer": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"},
+                      "scope": {"$ref": "#/$defs/scope"},
+                      "remote": {"enum": [null, "free-game-assets"]},
+                      "expiresAt": {"type": "number"}
+                    },
+                    "required": ["grantId", "consumer", "scope", "remote", "expiresAt"]
+                  }
+                }
+              },
+              "required": ["grants"]
+            }
+          ]
+        }
+      },
+      "required": ["ok", "result"]
+    },
+    "failure": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ok": {"const": false},
+        "error": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "code": {"type": "string", "pattern": "^[a-z][a-z_-]+$"},
+            "required": {"$ref": "#/$defs/scope"},
+            "op": {"$ref": "#/$defs/operation"},
+            "forgeCode": {"type": "string", "pattern": "^[A-Z][A-Z_]+$"},
+            "truncated": {"const": true},
+            "bytesRead": {"type": "integer", "minimum": 257}
+          },
+          "required": ["code"],
+          "dependentRequired": {"truncated": ["bytesRead"], "bytesRead": ["truncated"]}
+        }
+      },
+      "required": ["ok", "error"]
+    }
+  }
+}
