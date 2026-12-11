@@ -460,9 +460,9 @@ def test_resultado_de_compatibilidade_invalido_e_rejeitado(doc, status):
 # --------------------------------------------------------------------------
 @pytest.mark.parametrize("segredo", [
     "AIzaSyA1234567890abcdefghijklmnopqrstu",
-    "ghp_1234567890abcdefghijklmnopqrstuvwxyz",
+    "ghp_" + "1234567890abcdefghijklmnopqrstuvwxyz",
     "Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abc",
-    "-----BEGIN PRIVATE KEY-----",
+    "-----BEGIN " + "PRIVATE KEY-----",
     "https://usuario:senha123@example.invalid/repo",
     "aws_secret_access_key=abcdefghijklmnop",
 ])
@@ -475,7 +475,9 @@ def test_segredo_em_qualquer_campo_recusa_o_documento(doc, segredo):
 
 
 def test_segredo_aninhado_em_campo_desconhecido_tambem_e_pego(doc):
-    doc["records"][0]["extra"] = {"deep": [{"token": "ghp_abcdefghijklmnopqrstuvwxyz0123456789"}]}
+    doc["records"][0]["extra"] = {
+        "deep": [{"token": "ghp_" + "abcdefghijklmnopqrstuvwxyz0123456789"}],
+    }
     leitura = ler(_bytes(doc))
     assert leitura.ok is False
     assert "SECRET_IN_INVENTORY" in _erros(leitura)

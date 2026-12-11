@@ -11,6 +11,11 @@ on:
 permissions:
   contents: read
 
+# Cancela só o run anterior da mesma PR.
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   test:
     name: pytest (${{ matrix.os }}, Python ${{ matrix.python }})
