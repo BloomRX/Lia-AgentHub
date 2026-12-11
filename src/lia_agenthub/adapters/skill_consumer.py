@@ -18,6 +18,8 @@ from .safe_extract import MAX_FILES, MAX_SINGLE, MAX_TOTAL_BYTES, inspect_direct
 
 
 MAX_CONTEXT_BYTES = 64 * 1024
+MAX_CONTEXT_TOTAL_BYTES = 256 * 1024
+MAX_CONTEXT_MEMBERS = 16
 
 
 class ContextBudgetExceeded(ValueError):
@@ -276,13 +278,12 @@ def _verified_member(package: zipfile.ZipFile, entry: zipfile.ZipInfo, expected:
     return content
 
 
-def read_context(lock_path: Path, package_path: Path, member: str = "SKILL.md", *,
-                 dependencies: tuple[tuple[Path, Path], ...] = (),
-                 revocations: Path | None = None,
-                 max_bytes: int = MAX_CONTEXT_BYTES) -> dict:
-    """Read one pinned text member within the caller's byte budget."""
+def _validate_context_budget(max_bytes: int) -> None:
     if type(max_bytes) is not int or not 0 <= max_bytes <= MAX_CONTEXT_BYTES:
         raise ValueError("A franquia deve ser um número inteiro entre 0 e 65.536 bytes.")
+
+
+def _validate_context_member(member: str) -> None:
     if not isinstance(member, str) or "*" in member or "?" in member:
         raise ValueError("Selecione SKILL.md ou um arquivo .md ou .txt de references/.")
     safe = validate_relative(member)
@@ -292,6 +293,23 @@ def read_context(lock_path: Path, package_path: Path, member: str = "SKILL.md", 
     )):
         raise ValueError("Selecione SKILL.md ou um arquivo .md ou .txt de references/.")
 
+
+def _context_item(package: zipfile.ZipFile, member: str, entry: zipfile.ZipInfo, expected: str) -> dict:
+    content = _verified_member(package, entry, expected)
+    try:
+        text = content.decode("utf-8")
+    except UnicodeDecodeError:
+        raise ValueError("O contexto não está em UTF-8 válido.") from None
+    return {"path": member, "sha256": expected, "text": text, "bytes": len(content)}
+
+
+def read_context(lock_path: Path, package_path: Path, member: str = "SKILL.md", *,
+                 dependencies: tuple[tuple[Path, Path], ...] = (),
+                 revocations: Path | None = None,
+                 max_bytes: int = MAX_CONTEXT_BYTES) -> dict:
+    """Read one pinned text member within the caller's byte budget."""
+    _validate_context_budget(max_bytes)
+    _validate_context_member(member)
     lock = _available_package(lock_path, package_path, dependencies, revocations)
     with _pinned_package(package_path, lock) as (package, payload):
         if member not in payload:
@@ -301,12 +319,44 @@ def read_context(lock_path: Path, package_path: Path, member: str = "SKILL.md", 
             raise ValueError("O contexto excede o limite de 64 KiB.")
         if entry.file_size > max_bytes:
             raise ContextBudgetExceeded()
-        content = _verified_member(package, entry, expected)
-    try:
-        text = content.decode("utf-8")
-    except UnicodeDecodeError:
-        raise ValueError("O contexto não está em UTF-8 válido.") from None
-    return {**dependency_pin(lock), "path": member, "sha256": expected, "text": text, "bytes": len(content)}
+        return {**dependency_pin(lock), **_context_item(package, member, entry, expected)}
+
+
+def read_contexts(lock_path: Path, package_path: Path, members: list[str], *,
+                  max_bytes_per_item: int = MAX_CONTEXT_BYTES,
+                  max_total_bytes: int = MAX_CONTEXT_BYTES,
+                  dependencies: tuple[tuple[Path, Path], ...] = (),
+                  revocations: Path | None = None) -> dict:
+    """Read texts in request order, stopping inclusion at the first total-budget miss."""
+    _validate_context_budget(max_bytes_per_item)
+    if type(max_total_bytes) is not int or not 0 <= max_total_bytes <= MAX_CONTEXT_TOTAL_BYTES:
+        raise ValueError("A franquia total deve ser um número inteiro entre 0 e 262.144 bytes.")
+    if not 1 <= len(members) <= MAX_CONTEXT_MEMBERS:
+        raise ValueError("Selecione entre 1 e 16 membros.")
+    for member in members:
+        _validate_context_member(member)
+    if len(set(members)) != len(members):
+        raise ValueError("A seleção contém membros repetidos.")
+
+    lock = _available_package(lock_path, package_path, dependencies, revocations)
+    items, skipped = [], []
+    total = 0
+    total_blocked = False
+    with _pinned_package(package_path, lock) as (package, payload):
+        if any(member not in payload for member in members):
+            raise ValueError("O arquivo selecionado não foi declarado no pacote.")
+        for member in members:
+            entry, expected = payload[member]
+            size = entry.file_size
+            if size > max_bytes_per_item:
+                skipped.append({"path": member, "reason": "item_budget", "bytes": size})
+            elif total_blocked or total + size > max_total_bytes:
+                total_blocked = True
+                skipped.append({"path": member, "reason": "total_budget", "bytes": size})
+            else:
+                items.append(_context_item(package, member, entry, expected))
+                total += size
+    return {**dependency_pin(lock), "items": items, "skipped": skipped, "totalBytes": total}
 
 
 def materialize(lock_path: Path, package_path: Path, destination: Path, *,

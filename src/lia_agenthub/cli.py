@@ -436,15 +436,21 @@ def _parse_context_max_bytes(value: str) -> int:
 def cmd_read_skill_context(args) -> int:
     import zipfile
 
-    from .adapters.skill_consumer import ContextBudgetExceeded, MAX_CONTEXT_BYTES, read_context
+    from .adapters.skill_consumer import ContextBudgetExceeded, MAX_CONTEXT_BYTES, read_context, read_contexts
     from .domain.errors import SecurityError
 
     try:
         sources = tuple((Path(pin), Path(directory)) for pin, directory in args.dependency)
         revocations = Path(args.revocations) if args.revocations else None
         max_bytes = MAX_CONTEXT_BYTES if args.max_bytes is None else args.max_bytes
-        result = read_context(Path(args.lock), Path(args.package), args.member,
-                              dependencies=sources, revocations=revocations, max_bytes=max_bytes)
+        members = args.member or ["SKILL.md"]
+        lock, package = Path(args.lock), Path(args.package)
+        if len(members) == 1:
+            result = read_context(lock, package, members[0], dependencies=sources, revocations=revocations,
+                                  max_bytes=min(max_bytes, args.max_total_bytes))
+        else:
+            result = read_contexts(lock, package, members, dependencies=sources, revocations=revocations,
+                                   max_bytes_per_item=max_bytes, max_total_bytes=args.max_total_bytes)
     except ContextBudgetExceeded as exc:
         return _erro(str(exc), 1)
     except (OSError, ValueError, KeyError, TypeError, SecurityError, zipfile.BadZipFile):
@@ -502,12 +508,26 @@ def _skill_parser(sub) -> None:
     materialize.add_argument("--revocations", help="lista local de revisões revogadas")
     materialize.set_defaults(func=cmd_materialize_skill)
 
-    context = actions.add_parser("read-context", help="lê um texto de uma Skill local fixada")
+    from .adapters.skill_consumer import MAX_CONTEXT_BYTES, MAX_CONTEXT_TOTAL_BYTES
+
+    def parse_total_bytes(value: str) -> int:
+        try:
+            limit = int(value)
+        except ValueError:
+            limit = -1
+        if not 0 <= limit <= MAX_CONTEXT_TOTAL_BYTES:
+            raise argparse.ArgumentTypeError("informe um número inteiro entre 0 e 262.144 bytes.")
+        return limit
+
+    context = actions.add_parser("read-context", help="lê textos de uma Skill local fixada")
     context.add_argument("lock", help="manifesto de consumo JSON")
     context.add_argument("package", help="pacote .lia-capability local")
-    context.add_argument("--member", default="SKILL.md", help="SKILL.md ou um arquivo .md/.txt em references/")
+    context.add_argument("--member", action="append",
+                         help="SKILL.md ou arquivo .md/.txt em references/ (repetível até 16 vezes)")
     context.add_argument("--max-bytes", type=_parse_context_max_bytes, metavar="N",
                          help="franquia do membro em bytes UTF-8 (0 a 65536, padrão 65536)")
+    context.add_argument("--max-total-bytes", type=parse_total_bytes, default=MAX_CONTEXT_BYTES, metavar="N",
+                         help="franquia total em bytes UTF-8 (0 a 262144, padrão 65536)")
     context.add_argument("--dependency", action="append", nargs=2, default=[],
                          metavar=("LOCK", "DIRETORIO"), help="dependência local já materializada")
     context.add_argument("--revocations", help="lista local de revisões revogadas")
