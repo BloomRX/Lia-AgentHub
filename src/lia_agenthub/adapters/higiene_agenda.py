@@ -1,9 +1,9 @@
 """Agenda local de higiene no Agendador de Tarefas do Windows."""
 from __future__ import annotations
 
-import csv
 import ctypes
 import getpass
+import json
 import os
 import re
 import subprocess
@@ -21,6 +21,37 @@ INTERVALO_PADRAO = 5
 MARCADOR = "lia-agenthub-higiene:v1"
 NAMESPACE = "http://schemas.microsoft.com/windows/2004/02/mit/task"
 TIMEOUT = 15
+ESTADOS = {0: "Desconhecido", 1: "Desabilitado", 2: "Na fila", 3: "Pronto", 4: "Em execução"}
+
+# GetTask aceita o nome literal. Os HRESULTs 0x80070002 e 0x80070003
+# indicam arquivo ou caminho ausente, inclusive uma raiz sem tarefas.
+_CONSULTA_ESTADO = r"""
+$ErrorActionPreference = 'Stop'
+$servico = New-Object -ComObject Schedule.Service
+$servico.Connect()
+try {
+    $pasta = $servico.GetFolder('\')
+    $tarefa = $pasta.GetTask($env:LIA_HIGIENE_NOME_CONSULTA)
+} catch {
+    for ($erro = $_.Exception; $erro; $erro = $erro.InnerException) {
+        if ($erro.HResult -in 0x80070002, 0x80070003) { exit 3 }
+    }
+    throw
+}
+$proxima = $tarefa.NextRunTime
+$data = $null
+# Sem agendamento, o Agendador pode devolver uma data sentinela OLE.
+if ($proxima -and $proxima.Year -ge 1900) {
+    $data = $proxima.ToString('yyyy-MM-ddTHH:mm:ss', [Globalization.CultureInfo]::InvariantCulture)
+}
+$json = @{
+    estado = [int]$tarefa.State
+    proxima_execucao = $data
+    ultimo_resultado = [int]$tarefa.LastTaskResult
+} | ConvertTo-Json -Compress
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+[Console]::WriteLine($json)
+"""
 
 
 class FalhaAgenda(RuntimeError):
@@ -165,23 +196,36 @@ def _consultar(nome, formato, *, runner):
 
 
 def _estado(nome, *, runner):
-    saida = _consultar(nome, ("/FO", "CSV", "/V", "/NH"), runner=runner)
-    estado = dict(existe=saida is not None, estado=None, proxima_execucao=None, ultimo_resultado=None)
-    if saida is None:
-        return estado
-    # As posições do formato CSV são fixas. Os cabeçalhos, estados e datas
-    # são localizados pelo Windows. Não repassar as colunas de conta e ação.
+    if runner is None and os.name != "nt":
+        raise FalhaAgenda("O Agendador de Tarefas requer Windows.")
+    rodar = subprocess.run if runner is None else runner
     try:
-        linha, = (row for row in csv.reader(_decodificar(saida).splitlines(), strict=True) if row)
-        if len(linha) < 7 or linha[1].casefold() != ("\\" + nome).casefold():
+        resultado = rodar(
+            [_sistema(r"WindowsPowerShell\v1.0\powershell.exe"),
+             "-NoProfile", "-NonInteractive", "-Command", _CONSULTA_ESTADO],
+            env=os.environ | {"LIA_HIGIENE_NOME_CONSULTA": nome}, capture_output=True,
+            stdin=subprocess.DEVNULL, timeout=TIMEOUT,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except (OSError, subprocess.SubprocessError):
+        raise FalhaAgenda("Não foi possível consultar o estado no Agendador de Tarefas.") from None
+    if resultado.returncode == 3:
+        return dict(existe=False, estado=None, proxima_execucao=None, ultimo_resultado=None)
+    if resultado.returncode:
+        raise FalhaAgenda(f"Falha na consulta ao Agendador de Tarefas (código {resultado.returncode}).")
+
+    try:
+        dados = json.loads(resultado.stdout.decode("utf-8-sig"))
+        codigo, proxima, ultimo = (dados[chave] for chave in
+                                   ("estado", "proxima_execucao", "ultimo_resultado"))
+        if type(codigo) is not int or type(ultimo) is not int:
             raise ValueError
-    except (csv.Error, ValueError):
-        raise FalhaAgenda("Resposta inesperada de schtasks /Query.") from None
-    ultimo = linha[6].strip()
-    if re.fullmatch(r"-?[0-9]+|0x[0-9a-fA-F]+", ultimo):
-        estado["ultimo_resultado"] = int(ultimo, 16 if ultimo.startswith("0x") else 10)
-    estado.update(estado=linha[3], proxima_execucao=linha[2])
-    return estado
+        if proxima is not None:
+            datetime.fromisoformat(proxima)
+    except (KeyError, TypeError, ValueError):
+        raise FalhaAgenda("Resposta inesperada na consulta ao Agendador de Tarefas.") from None
+    return dict(existe=True, estado=ESTADOS.get(codigo, ESTADOS[0]),
+                proxima_execucao=proxima, ultimo_resultado=ultimo)
 
 
 def _descricao_tarefa(xml):

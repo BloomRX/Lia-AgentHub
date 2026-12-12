@@ -4,7 +4,9 @@ import os
 import subprocess
 import sys
 import time
+from datetime import datetime
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 
@@ -16,7 +18,7 @@ pytestmark = [pytest.mark.windows_only,
 
 
 def test_agenda_real_somente_consulta_e_simulacao(tmp_path):
-    from lia_agenthub.adapters.higiene_agenda import NOME_PADRAO, _nao_encontrada
+    from lia_agenthub.adapters.higiene_agenda import NOME_PADRAO
 
     script = Path(__file__).resolve().parents[2] / "scripts" / "higiene_run.pyw"
 
@@ -26,22 +28,31 @@ def test_agenda_real_somente_consulta_e_simulacao(tmp_path):
             capture_output=True, stdin=subprocess.DEVNULL,
             creationflags=subprocess.CREATE_NO_WINDOW, timeout=20,
         )
-        assert resultado.returncode == 0, resultado.stderr.decode("utf-8", errors="replace")
-        return json.loads(resultado.stdout)
+        dados = json.loads(resultado.stdout)
+        assert resultado.returncode == 0, dados
+        return dados
 
-    assert cli_local("--estado-agenda")["existe"] is False, (
-        "O gate requer que a tarefa padrão esteja ausente antes do teste."
-    )
+    def consultar_xml():
+        resultado = subprocess.run(
+            [win._sistema("schtasks.exe"), "/Query", "/TN", NOME_PADRAO, "/XML"],
+            capture_output=True, stdin=subprocess.DEVNULL,
+            creationflags=subprocess.CREATE_NO_WINDOW, timeout=15,
+        )
+        return resultado.returncode, resultado.stdout
+
+    xml_anterior = consultar_xml()
+    estado = cli_local("--estado-agenda")
+    assert estado["existe"] == (xml_anterior[0] == 0)
+    if estado["existe"]:
+        assert estado["estado"] and isinstance(estado["ultimo_resultado"], int)
+        if estado["proxima_execucao"] is not None:
+            datetime.fromisoformat(estado["proxima_execucao"])
+    assert cli_local("--estado-agenda", "--nome", f"Lia-teste-ausente-{uuid4()}")["existe"] is False
     plano = cli_local("--instalar-agenda", "--dir-higiene", str(tmp_path))
     assert plano["nome"] == NOME_PADRAO and plano["aplicado"] is False
     assert "pythonw.exe" in plano["comando"]
     assert not list(tmp_path.iterdir())
-    consulta = subprocess.run(
-        [win._sistema("schtasks.exe"), "/Query", "/TN", NOME_PADRAO],
-        capture_output=True, stdin=subprocess.DEVNULL,
-        creationflags=subprocess.CREATE_NO_WINDOW, timeout=15,
-    )
-    assert _nao_encontrada(consulta), consulta.returncode
+    assert consultar_xml() == xml_anterior
 
 
 def test_limpa_apenas_arvore_supervisionada_e_consoles_proprios(tmp_path, capsys):
