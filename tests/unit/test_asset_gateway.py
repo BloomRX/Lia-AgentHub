@@ -100,6 +100,31 @@ def denied(op, scope):
     return {"ok": False, "error": {"code": "permission_denied", "required": "assets." + scope, "op": op}}
 
 
+def test_receipt_operations_require_operator_grants(gateway):
+    read = {"sha256": SHA}
+    record = {
+        **read, "consumer": "unreal", "engineVersion": "5.9.0",
+        "importConfig": {"summary": {}, "config": {}}, "result": "imported", "counts": {},
+    }
+    assert gateway.call("receipt", read) == denied("receipt", "query")
+    assert gateway.call("recordConsumption", record) == denied("recordConsumption", "import")
+    query = gateway.grant("query")
+    assert gateway.call("recordConsumption", record) == denied("recordConsumption", "import")
+    gateway.authority.revoke_assets(gateway.operator, query["grantId"])
+    gateway.grant("import")
+    assert gateway.call("receipt", read) == denied("receipt", "query")
+
+    for reply in (
+        gateway.call("receipt", {**read, "grant": "query"}),
+        gateway.call("recordConsumption", {**record, "scopes": ["import"]}),
+        gateway.call("recordConsumption", {
+            **record, "importConfig": {"summary": {}, "config": {"steps": [{"authority": "host"}]}},
+        }),
+    ):
+        assert reply == {"ok": False, "error": {"code": "invalid-request"}}
+    assert gateway.invocations() == []
+
+
 def test_query_grant_does_not_start_node_for_acquire(gateway):
     gateway.grant("query")
     assert gateway.call("acquire", {"ref": REF}) == denied("acquire", "download")

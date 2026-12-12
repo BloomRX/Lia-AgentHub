@@ -39,10 +39,9 @@ def _retorno(args, codigo=0, *, saida=b"", erro=b""):
     return subprocess.CompletedProcess(args, codigo, stdout=saida, stderr=erro)
 
 
-def _estado_csv():
-    return (f'"MAQUINA","\\{NOME}","12/12/2026 12:00:00","Pronto",'
-            '"Interactive","12/12/2026 11:55:00","0x0","DOMÍNIO\\conta",'
-            '"C:\\Users\\conta\\pythonw.exe"\r\n').encode("utf-8")
+def _estado_json(proxima="2026-12-12T12:00:00", ultimo=0):
+    return json.dumps({"estado": 3, "proxima_execucao": proxima,
+                       "ultimo_resultado": ultimo}).encode("utf-8")
 
 
 def _consulta_xml(descricao):
@@ -102,7 +101,6 @@ def test_instalar_aplicado_cria_e_consulta(caminhos):
     temporarios = []
 
     def runner(args, **opcoes):
-        assert Path(args[0]).name == "schtasks.exe"
         assert opcoes["timeout"] == agenda.TIMEOUT
         assert opcoes["creationflags"] == getattr(subprocess, "CREATE_NO_WINDOW", 0)
         chamadas.append(args[1:])
@@ -116,7 +114,7 @@ def test_instalar_aplicado_cria_e_consulta(caminhos):
             assert str(caminhos["script"]) in tarefa.findtext("t:Actions/t:Exec/t:Arguments", namespaces=NS)
             return _retorno(args)
         assert not temporarios[0].exists()
-        return _retorno(args, saida=_estado_csv())
+        return _retorno(args, saida=_estado_json())
 
     resultado, codigo = agenda.executar("instalar", aplicar=True, runner=runner, **caminhos)
     assert codigo == 0
@@ -128,7 +126,7 @@ def test_instalar_aplicado_cria_e_consulta(caminhos):
     assert chamadas == [
         ["/Query", "/TN", NOME, "/XML"],
         ["/Create", "/TN", NOME, "/XML", str(temporarios[0])],
-        ["/Query", "/TN", NOME, "/FO", "CSV", "/V", "/NH"],
+        ["-NoProfile", "-NonInteractive", "-Command", agenda._CONSULTA_ESTADO],
     ]
     assert not temporarios[0].parent.exists()
 
@@ -137,13 +135,13 @@ def test_instalacao_reporta_registro_se_consulta_falhar(caminhos):
     def runner(args, **_):
         if args[1:] == ["/Query", "/TN", NOME, "/XML"]:
             return _tarefa_inexistente(args)
-        if args[1] == "/Query":
+        if args[1] == "-NoProfile":
             raise subprocess.TimeoutExpired(args, agenda.TIMEOUT)
         assert args[1] == "/Create"
         return _retorno(args)
 
     resumo, codigo = agenda.executar("instalar", aplicar=True, runner=runner, **caminhos)
-    assert codigo == 2 and resumo["aplicado"] is True and "/Query" in resumo["erro"]
+    assert codigo == 2 and resumo["aplicado"] is True and "consultar o estado" in resumo["erro"]
 
 
 @pytest.mark.parametrize("descricao", ["Tarefa externa", f"{agenda.MARCADOR}0"])
@@ -174,11 +172,11 @@ def test_instalacao_salva_xml_anterior_antes_de_atualizar(caminhos):
             assert backup.read_bytes() == anterior
             assert args[6:] == ["/F"]
             return _retorno(args)
-        return _retorno(args, saida=_estado_csv())
+        return _retorno(args, saida=_estado_json())
 
     resumo, codigo = agenda.executar("instalar", aplicar=True, runner=runner, **caminhos)
     assert codigo == 0 and resumo["anterior"] == "salvo" and resumo["aplicado"]
-    assert [chamada[0] for chamada in chamadas] == ["/Query", "/Create", "/Query"]
+    assert [chamada[0] for chamada in chamadas] == ["/Query", "/Create", "-NoProfile"]
     assert resumo["arquivo_anterior"] == backups[0].name
     assert re.fullmatch(r"agenda-anterior-\d{8}-\d{6}\.xml", resumo["arquivo_anterior"])
 
@@ -256,31 +254,64 @@ def test_remover_so_exclui_tarefa_marcada(descricao, esperado):
         assert chamadas[1:] == [["/Delete", "/TN", NOME, "/F"]]
 
 
-def test_estado_so_le_e_omite_perfil():
-    def runner(args, **_):
-        assert args[1:] == ["/Query", "/TN", NOME, "/FO", "CSV", "/V", "/NH"]
-        return _retorno(args, saida=_estado_csv())
+def test_estado_existente_independe_do_csv_localizado_e_omite_perfil():
+    nome = "Higiene d'ação $teste"
+    csv_localizado = (
+        '\r\n"Nome do host","Nome da tarefa","Próxima execução","Status"\r\n'
+        f'"MÁQUINA","\\{nome}","12/12/2026 12:00:00","Pronto",'
+        '"Interativo","12/12/2026 11:55:00","0","DOMÍNIO\\conta"\r\n'
+    ).encode("cp850")
 
-    assert agenda.executar("estado", runner=runner) == ({
-        "operacao": "estado", "nome": NOME, "existe": True, "estado": "Pronto",
-        "proxima_execucao": "12/12/2026 12:00:00", "ultimo_resultado": 0,
+    def runner(args, **opcoes):
+        if args[1:] == ["/Query", "/TN", nome, "/FO", "CSV", "/V", "/NH"]:
+            return _retorno(args, saida=csv_localizado)
+        assert args[0].endswith("powershell.exe")
+        assert args[1:4] == ["-NoProfile", "-NonInteractive", "-Command"]
+        assert opcoes["env"]["LIA_HIGIENE_NOME_CONSULTA"] == nome
+        assert nome not in args[-1]
+        return _retorno(args, saida=b"\r\n" + _estado_json() + b"\r\n")
+
+    assert agenda.executar("estado", nome=nome, runner=runner) == ({
+        "operacao": "estado", "nome": nome, "existe": True, "estado": "Pronto",
+        "proxima_execucao": "2026-12-12T12:00:00", "ultimo_resultado": 0,
     }, 0)
 
 
-@pytest.mark.parametrize("operacao", ["estado", "remover"])
+def test_estado_existente_sem_proxima_execucao():
+    def runner(args, **_):
+        return _retorno(args, saida=_estado_json(None, 267011))
+
+    resumo, codigo = agenda.executar("estado", runner=runner)
+    assert codigo == 0 and resumo["existe"]
+    assert resumo["proxima_execucao"] is None and resumo["ultimo_resultado"] == 267011
+
+
+@pytest.mark.parametrize(("retorno", "saida", "esperado"), [(3, b"", 0), (1, b"", 2), (0, b"{}", 2)])
+def test_estado_distingue_ausencia_de_falha(retorno, saida, esperado):
+    def runner(args, **_):
+        return _retorno(args, retorno, saida=saida, erro=b"C:\\Users\\conta")
+
+    resumo, codigo = agenda.executar("estado", runner=runner)
+    assert codigo == esperado
+    if esperado == 0:
+        assert resumo["existe"] is False
+        assert all(resumo[campo] is None for campo in ("estado", "proxima_execucao", "ultimo_resultado"))
+    else:
+        assert "existe" not in resumo and "conta" not in resumo["erro"]
+
+
 @pytest.mark.parametrize("mensagem", [
     "ERROR: The system cannot find the file specified.",
     "ERRO: O sistema não pode encontrar o caminho especificado.",
 ])
-def test_tarefa_ausente_tem_sucesso_sem_excluir(operacao, mensagem):
+def test_tarefa_ausente_tem_sucesso_sem_excluir(mensagem):
     def runner(args, **_):
         assert args[1] == "/Query"
         return _retorno(args, 1, erro=mensagem.encode("utf-8"))
 
-    resumo, codigo = agenda.executar(operacao, aplicar=operacao == "remover", runner=runner)
+    resumo, codigo = agenda.executar("remover", aplicar=True, runner=runner)
     assert codigo == 0 and resumo["existe"] is False
-    if operacao == "remover":
-        assert resumo["aplicado"] is False
+    assert resumo["aplicado"] is False
 
 
 def test_falha_de_consulta_nao_causa_exclusao():
