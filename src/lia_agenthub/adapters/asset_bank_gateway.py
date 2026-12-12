@@ -24,12 +24,13 @@ from .supervised_execution import MAX_TTL, Broker, ExecutionError, _credential_h
 SCOPES = {
     "providers": "query", "search": "query", "preview": "query", "get": "query",
     "acquire": "download", "validate": "download", "promote": "import",
+    "receipt": "query", "recordConsumption": "import",
 }
 REMOTE = "free-game-assets"
 FORGE_ERRORS = frozenset("""
     PERMISSION_DENIED INVALID_REQUEST PROVIDER_NOT_FOUND PROVIDER_UNAVAILABLE
     NOT_FOUND HASH_MISMATCH TOO_LARGE QUARANTINED NOT_VALIDATED LICENSE_MISSING
-    UNSUPPORTED_FORMAT ACQUISITION_NOT_SUPPORTED
+    UNSUPPORTED_FORMAT ACQUISITION_NOT_SUPPORTED CONSUMPTION_CONFLICT
 """.split())
 MAX_REQUEST_BYTES = 8192
 DEFAULT_RESPONSE_BYTES = 16_384
@@ -38,6 +39,7 @@ REF = re.compile(r"[a-z][a-z0-9-]{1,31}:[^\x00-\x1f\x7f]{1,200}")
 SHA = re.compile(r"[0-9a-f]{64}")
 LOCAL_PATH = re.compile(r"""(?i)file:|[a-z]:[\\/]|\\\\|(?:^|[\s:=("'`<>{}\[\]])/""")
 HTTP_PREFIX = re.compile(r"(?i)https?://")
+RECEIPT_SCHEMA = "lia.asset-bank.receipt/1"
 
 
 class AssetsError(Exception):
@@ -217,21 +219,39 @@ def _request(envelope):
     if not isinstance(op, str) or op not in SCOPES or not isinstance(req, dict):
         raise AssetsError("invalid-request")
 
+    confirmation = {"sha256", "consumer", "engineVersion", "importConfig", "result", "counts"}
     fields = {
         "providers": set(), "search": {"text", "filters", "limit", "cursor"},
         "preview": {"ref"}, "get": {"ref", "sha256"},
         "acquire": {"ref", "expectedSha256"}, "validate": {"sha256", "verbosity"},
-        "promote": {"sha256"},
+        "promote": {"sha256"}, "receipt": {"sha256", "importConfigHash"},
+        "recordConsumption": confirmation | {"evidenceSha256"},
     }
-    required = {"preview": "ref", "acquire": "ref", "validate": "sha256", "promote": "sha256"}
-    if (req.keys() - fields[op] or (op in required and required[op] not in req)
+    required = {
+        "preview": {"ref"}, "acquire": {"ref"}, "validate": {"sha256"}, "promote": {"sha256"},
+        "receipt": {"sha256"}, "recordConsumption": confirmation,
+    }
+    if (req.keys() - fields[op] or (op in required and required[op] - req.keys())
             or (op == "get" and len(req) != 1)):
         raise AssetsError("invalid-request")
-    for field, pattern in (("ref", REF), ("sha256", SHA), ("expectedSha256", SHA)):
+    for field, pattern in (("ref", REF), ("sha256", SHA), ("expectedSha256", SHA),
+                           ("importConfigHash", SHA), ("evidenceSha256", SHA)):
         if field in req and (not isinstance(req[field], str) or not pattern.fullmatch(req[field])):
             raise AssetsError("invalid-request")
     if "verbosity" in req and req["verbosity"] not in ("min", "full"):
         raise AssetsError("invalid-request")
+
+    if op == "recordConsumption":
+        # Forge owns validation and canonicalization of the Unreal configuration.
+        pending = [req]
+        while pending:
+            value = pending.pop()
+            if isinstance(value, dict):
+                if value.keys() & {"grant", "scopes", "authority"}:
+                    raise AssetsError("invalid-request")
+                pending.extend(value.values())
+            elif isinstance(value, list):
+                pending.extend(value)
 
     req = dict(req)
     provider = req.get("ref", "").partition(":")[0]
@@ -250,7 +270,10 @@ def _request(envelope):
             raise AssetsError("invalid-request")
         req["limit"] = min(limit, 25)
         provider = filters.get("provider")
-    serialized = compact(req)
+    try:
+        serialized = compact(req)
+    except (ValueError, RecursionError):
+        raise AssetsError("invalid-request") from None
     if len(serialized) > MAX_REQUEST_BYTES:
         raise AssetsError("invalid-request")
     return op, serialized, provider == REMOTE
@@ -276,6 +299,11 @@ _REPORT = _shape("state passed", checks=[_shape("id status code detail")], reaso
                                     model=_shape("unitScaleFactor upAxis importUniformScale"),
                                     texture=_shape("role usage srgb compression alpha")))
 _PROMOTION = _shape("assetId version path deduplicated")
+_AUTHORITY = _shape("source grantedBy", scopesUsed=[None])
+_CONSUMPTION = _shape(
+    "consumer engineVersion result confirmedBy at evidenceSha256",
+    importConfig=_shape("sha256", summary=dict), counts=dict,
+)
 _OUTPUT = {
     "providers": _shape("", providers=[_PROVIDER]),
     "search": _shape("next", items=[_ITEM], unavailable=[_shape("provider code")]),
@@ -286,6 +314,14 @@ _OUTPUT = {
     "promote": _PROMOTION | _shape("sha256"),
     "get": _shape("sha256 state", provenance=[_PROVENANCE], validation=_REPORT, promoted=_PROMOTION,
                   revisions=[_shape("number sha256 at")]),
+    "receipt": _shape(
+        "v schema", origin=_shape("provider ref url"), license=_shape("id status redistribute attribution"),
+        content=_shape("sha256 bytes format filename"),
+        validation=_shape("state", checks=[_shape("id status code")], validatorVersions=dict),
+        compat=_shape("profile derivativeSha256", removed=[None]), importHints=_REPORT["importHints"],
+        authority=_AUTHORITY, acquisition=_shape("at"), consumption=_CONSUMPTION,
+    ),
+    "recordConsumption": _shape("v sha256", consumption=_CONSUMPTION, authority=_AUTHORITY),
 }
 _REQUIRED_OUTPUT = {
     "providers": ("providers",), "search": ("items",), "preview": ("ref", "name", "kind", "licenseStatus"),
@@ -293,11 +329,17 @@ _REQUIRED_OUTPUT = {
     "validate": ("sha256", "state", "passed", "checks"),
     "promote": ("sha256", "assetId", "version", "path"),
     "get": ("sha256", "state", "provenance", "revisions"),
+    "receipt": ("schema", "origin", "license", "content", "validation", "compat", "authority", "acquisition"),
+    "recordConsumption": ("sha256", "consumption", "authority"),
 }
 _DROPPED = object()
 
 
 def _project(value, shape):
+    if shape is dict and isinstance(value, dict):
+        # Receipt maps have dynamic names and portable scalar values.
+        items = ((key, _project(item, None)) for key, item in value.items() if not _local_path(key))
+        return {key: item for key, item in items if item is not _DROPPED}
     if isinstance(shape, dict) and isinstance(value, dict):
         entries = ((key, _project(value[key], child)) for key, child in shape.items() if key in value)
         return {key: item for key, item in entries if item is not _DROPPED}
@@ -445,8 +487,9 @@ def _invoke(config, op, req, remote):
             raise AssetsError(code.lower(), **details)
         raise AssetsError("forge_response_invalid")
     shape = _OUTPUT[op]
-    if any(key not in payload or not _matches(payload[key], shape[key])
-           for key in _REQUIRED_OUTPUT[op]):
+    if (op == "receipt" and payload.get("schema") != RECEIPT_SCHEMA
+            or any(key not in payload or not _matches(payload[key], shape[key])
+                   for key in _REQUIRED_OUTPUT[op])):
         raise AssetsError("forge_response_invalid")
     return _fit(op, _project(payload, shape), config.max_resposta_bytes)
 

@@ -4,9 +4,9 @@ O comando local `python -m lia_agenthub assets` aplica as permissões do Hub e c
 
 | Permissão | Operações | Resultado |
 | --- | --- | --- |
-| `assets.query` | `providers`, `search`, `preview`, `get` | Disponibilidade, busca, metadados de uma referência e revisão presente no cache |
+| `assets.query` | `providers`, `search`, `preview`, `get`, `receipt` | Disponibilidade, busca, metadados, revisão e recibo do cache |
 | `assets.download` | `acquire`, `validate` | Aquisição de uma referência e relatório de validação de um hash |
-| `assets.import` | `promote` | Importação de um hash validado para o projeto configurado |
+| `assets.import` | `promote`, `recordConsumption` | Importação para o projeto configurado e registro do resultado no Unreal |
 
 ## Operador
 
@@ -70,6 +70,12 @@ A resposta preserva campos públicos previstos em contrato, como `ref`, `sha256`
 O arquivo rotativo `<logs>/asset-bank.log` registra uma linha por chamada recebida pelo gateway, com consumidor identificado, operação, permissão exigida, decisão de admissão, código e duração. O registro exclui tokens e o pedido original.
 
 O schema descreve os envelopes do Hub e o contrato do Forge descreve os campos públicos de cada operação. A referência do Forge consultada em 2026-12-11 foi `origin/main` em `1e092e74a8f2b026f90cd4ba9c7eefdb41518362`, código e documentação sob MIT. Licenças de assets vêm da proveniência de cada item. [Schema do Hub](../schemas/assets-hub-v1.schema.json) · [Contrato e licença do Forge](https://github.com/BloomRX/Lia-Forge/tree/1e092e74a8f2b026f90cd4ba9c7eefdb41518362/docs)
+
+## Confirmação do Studio após importar no Unreal
+
+Com `assets.import` concedida pelo operador, use `assets call --compact` com `op: "recordConsumption"` no mesmo cache da aquisição. Envie em `req` o `sha256` original, `consumer: "unreal"`, `engineVersion`, `importConfig: {summary, config}` com a configuração efetivamente usada, `result` (`imported`, `reimported-stable` ou `failed`), `counts` e, opcionalmente, `evidenceSha256`.
+
+Repita a mesma confirmação após uma resposta incerta para obter o registro original. Uma confirmação divergente para a mesma configuração retorna `consumption_conflict`. Para ler o recibo `lia.asset-bank.receipt/1` com `assets.query`, chame `receipt` com `sha256` e, opcionalmente, o `importConfigHash` retornado em `result.consumption.importConfig.sha256`. [Contrato Forge 1.2.0 no commit validado](https://github.com/BloomRX/Lia-Forge/blob/fe6dc94068abbbb148cecaa843ae762d826b5265/docs/ASSET-BANK-RECEIPT.md)
 
 ## Limites
 

@@ -149,3 +149,54 @@ def test_real_forge_local_query_and_defensive_denials(tmp_path, monkeypatch, cap
     assert fetched["result"]["sha256"] == seeded["sha256"]
     assert fetched["result"]["state"] == "cached"
     assert fetched["result"]["provenance"][0]["bytes"] == seeded["bytes"]
+
+    sha256 = seeded["sha256"]
+    receipt_request = {"sha256": sha256}
+    code, before = _run_cli(hub, args, request("receipt", receipt_request))
+    assert code == 0, before
+    assert before["result"]["schema"] == "lia.asset-bank.receipt/1"
+    assert before["result"]["v"] == 1
+    assert before["result"]["content"]["sha256"] == sha256
+    assert "consumption" not in before["result"]
+
+    confirmation = {
+        "sha256": sha256, "consumer": "unreal", "engineVersion": "5.9.0",
+        "importConfig": {
+            "summary": {"pipeline": "Interchange", "combine": False},
+            "config": {"pipeline": "Interchange", "options": {"combine": False, "scale": 1}},
+        },
+        "result": "imported", "counts": {"textures": 1},
+    }
+    assert _run_cli(hub, args, request("recordConsumption", confirmation)) == (
+        1, {"ok": False, "error": {
+            "code": "permission_denied", "required": "assets.import", "op": "recordConsumption",
+        }},
+    )
+    assert _run_cli(hub, ["assets", "grant", "fixture", "--scope", "import", "--ttl", "60"], operator)[0] == 0
+    code, first = _run_cli(hub, args, request("recordConsumption", confirmation))
+    assert code == 0, first
+    recorded = first["result"]["consumption"]
+    assert first["result"]["authority"]["scopesUsed"] == ["import"]
+    assert recorded["confirmedBy"] == "studio"
+    assert recorded["counts"] == confirmation["counts"]
+    assert recorded["importConfig"]["summary"] == confirmation["importConfig"]["summary"]
+    assert "config" not in recorded["importConfig"]
+
+    reordered = {
+        **confirmation, "importConfig": {
+            **confirmation["importConfig"], "config": {"options": {"scale": 1, "combine": False},
+                                                       "pipeline": "Interchange"},
+        },
+    }
+    assert _run_cli(hub, args, request("recordConsumption", reordered)) == (0, first)
+    assert _run_cli(hub, args, request("recordConsumption", {**confirmation, "result": "failed"})) == (
+        1, {"ok": False, "error": {
+            "code": "consumption_conflict", "op": "recordConsumption", "forgeCode": "CONSUMPTION_CONFLICT",
+        }},
+    )
+    code, after = _run_cli(hub, args, request("receipt", {
+        **receipt_request, "importConfigHash": recorded["importConfig"]["sha256"],
+    }))
+    assert code == 0, after
+    assert after["result"]["consumption"] == recorded
+    assert after["result"]["authority"]["scopesUsed"] == ["query", "import"]
