@@ -16,6 +16,53 @@ CRITICAL_LINE = re.compile(
 )
 _CUT = "[...]"
 _EDGE_LINES = 3
+_REFS_SUSPENDED = "--required-ref requer recibo estruturado (capacidade suspensa)."
+
+
+class MissingRequiredRefs(ValueError):
+    code = "missing_required_refs"
+    exit_status = 4
+
+    def __init__(self, refs: tuple[str, ...]):
+        self.missing_refs = list(dict.fromkeys(refs))
+        super().__init__(_REFS_SUSPENDED)
+
+
+class EnvelopeBudgetExceeded(ValueError):
+    code = "insufficient_budget"
+    exit_status = 5
+
+
+class InvalidBatch(ValueError):
+    code = "invalid_batch"
+    exit_status = 6
+
+    def __init__(self, *, refs_requested: bool):
+        message = "Lote inválido. Reenvie o JSON completo em UTF-8."
+        super().__init__(f"{message} {_REFS_SUSPENDED}" if refs_requested else message)
+
+
+def _unique_object(pairs: list[tuple[str, object]]) -> dict:
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("Chave duplicada")
+    return result
+
+
+def _invalid_constant(value: str) -> None:
+    # json.loads aceita NaN e Infinity por padrão.
+    raise ValueError("Constante inválida")
+
+
+def _read_batch(data: bytes) -> str:
+    """Valida o documento inteiro antes do recorte, sem recorrer ao texto bruto."""
+    text = data.decode("utf-8-sig")
+    value = json.loads(text, object_pairs_hook=_unique_object, parse_constant=_invalid_constant)
+    if isinstance(value, dict):
+        value = value.get("items", [value])
+    if not isinstance(value, list) or not all(isinstance(item, dict) for item in value):
+        raise ValueError("Formato de lote inválido")
+    return text
 
 
 def _json(value: object) -> str:
@@ -74,16 +121,18 @@ def _expand_context(
     return best
 
 
-def build_envelope(text: str, *, exit_code: int | None, max_bytes: int) -> dict:
+def build_envelope(text: str, *, exit_code: int | None, max_bytes: int,
+                   required_refs: tuple[str, ...] | None = (), batch: bool = False) -> dict:
     """Mede e identifica o texto original codificado em UTF-8."""
     return build_envelope_from_bytes(text.encode("utf-8"), exit_code=exit_code,
-                                     max_bytes=max_bytes)
+                                     max_bytes=max_bytes, required_refs=required_refs, batch=batch)
 
 
 def build_envelope_from_bytes(
     data: bytes, *, exit_code: int | None, max_bytes: int, kept_path: str | None = None,
+    required_refs: tuple[str, ...] | None = (), batch: bool = False,
 ) -> dict:
-    """Usa os bytes exatos para a auditoria e UTF-8 com replace para a leitura.
+    """Audita os bytes exatos. Apenas logs livres admitem UTF-8 com substituição.
 
     O limite inclui metadados, corpo e LF final nas duas renderizações. Um
     orçamento que não comporta cada número e sinal crítico gera ValueError.
@@ -91,7 +140,17 @@ def build_envelope_from_bytes(
     if max_bytes <= 0:
         raise ValueError("max_bytes deve ser positivo")
     limit = min(max_bytes, MAX_BYTES)
-    lines = data.decode("utf-8", errors="replace").splitlines()
+    if batch or required_refs:
+        try:
+            text = _read_batch(data)
+        except (ValueError, RecursionError):
+            raise InvalidBatch(refs_requested=bool(required_refs)) from None
+        # Nenhum campo do lote comprova uma referência enquanto a verificação está suspensa.
+        if required_refs:
+            raise MissingRequiredRefs(required_refs)
+    else:
+        text = data.decode("utf-8", errors="replace")
+    lines = text.splitlines()
     count = len(lines)
     metadata = {
         "exitCode": exit_code,
@@ -101,12 +160,15 @@ def build_envelope_from_bytes(
     }
     if kept_path is not None:
         metadata["keptPath"] = kept_path
+    if required_refs is None:
+        metadata["coverage"] = "unknown"
 
     critical = {}
     for i, line in enumerate(lines):
         match = CRITICAL_LINE.search(line)
         if match:
             critical[i] = match.span()
+    metadata["critical"] = len(critical)
 
     def assemble(selection: dict[int, str]) -> dict:
         body = []
@@ -155,9 +217,11 @@ def build_envelope_from_bytes(
                     del selection[i]
 
     if not fits(best):
-        raise ValueError(f"max_bytes={limit} insuficiente para metadados e todos os sinais críticos")
+        raise EnvelopeBudgetExceeded(
+            f"max_bytes={limit} insuficiente para metadados e todos os sinais críticos"
+        )
 
-    if clip_critical:
+    if clip_critical and critical:
         def with_critical_context(width: int) -> dict:
             return assemble({**selection, **{
                 i: _excerpt(lines[i], width, signal) for i, signal in critical.items()

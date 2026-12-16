@@ -12,6 +12,7 @@ Códigos de saída (contrato estável, usado por scripts):
     0  sucesso
     1  o recurso tem erro bloqueante / a operação foi recusada
     2  uso incorreto, caminho inexistente ou falha de leitura
+    3–6  envelope: cobertura desconhecida, referência ausente, orçamento insuficiente, lote inválido
 """
 from __future__ import annotations
 
@@ -683,6 +684,12 @@ def build_parser(prog: str = "lia-agenthub") -> argparse.ArgumentParser:
     p.add_argument("--max-bytes", type=int, default=DEFAULT_MAX_BYTES,
                    help="orçamento UTF-8 (padrão: %(default)s; teto: 65536)")
     p.add_argument("--json", action="store_true", help="emite JSON compacto")
+    p.add_argument("--batch", action="store_true", help="valida o lote JSON completo em UTF-8")
+    refs = p.add_mutually_exclusive_group()
+    refs.add_argument("--required-ref", action="append", default=[], metavar="REF",
+                      help="requer recibo estruturado (capacidade suspensa, saída 4 em lote válido)")
+    refs.add_argument("--refs-unknown", action="store_true",
+                      help="metadados de referências indisponíveis (coverage=unknown, saída 3)")
     p.add_argument("--keep", type=Path, metavar="ARQ", help="grava os bytes originais em ARQ")
     p.set_defaults(func=cmd_envelope)
 
@@ -898,21 +905,35 @@ def cmd_execution(args) -> int:
 
 def cmd_envelope(args) -> int:
     from .adapters.atomic import atomic_write_bytes
-    from .domain.output_envelope import build_envelope_from_bytes, render_json, render_text
+    from .domain.output_envelope import (
+        EnvelopeBudgetExceeded, InvalidBatch, MissingRequiredRefs,
+        build_envelope_from_bytes, render_json, render_text,
+    )
 
     try:
         data = args.file.read_bytes() if args.file else sys.stdin.buffer.read()
         envelope = build_envelope_from_bytes(
             data, exit_code=args.exit_code, max_bytes=args.max_bytes,
             kept_path=str(args.keep) if args.keep else None,
+            required_refs=None if args.refs_unknown else tuple(args.required_ref),
+            batch=args.batch,
         )
         if args.keep:
             atomic_write_bytes(args.keep, data)
         render = render_json if args.json else render_text
         sys.stdout.buffer.write(render(envelope).encode("utf-8"))
+    except (MissingRequiredRefs, EnvelopeBudgetExceeded, InvalidBatch) as exc:
+        if args.json:
+            error = {"code": exc.code, "message": str(exc)}
+            if isinstance(exc, MissingRequiredRefs):
+                error["missingRefs"] = exc.missing_refs
+            print(json.dumps(error), file=sys.stderr)
+        else:
+            _erro(f"{exc.code}: {exc}")
+        return exc.exit_status
     except (OSError, ValueError) as exc:
         return _erro(str(exc))
-    return 0
+    return 3 if envelope.get("coverage") == "unknown" else 0
 
 
 def main(argv: list[str] | None = None) -> int:

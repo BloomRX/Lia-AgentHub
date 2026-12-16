@@ -25,6 +25,20 @@ Repita `--member` para selecionar até 16 caminhos distintos. A CLI verifica o l
 
 O resultado inclui o pin, `items` com `path`, `sha256`, `bytes` e `text`, `skipped` com `path`, `reason` e `bytes`, e `totalBytes` com a soma dos bytes dos itens retornados. As duas listas preservam a ordem solicitada. Consulte a medição local de 1, 3 e 8 membros e o script de reprodução. [Evidência JSON](evidence/skill-context-batch-measure.json) · [Script](evidence/measure-skill-context-batch.py)
 
+## Compactação do lote
+
+Use `python -m lia_agenthub envelope --batch --file lote.json --json` ou omita `--file` para ler stdin. `--batch` valida o documento inteiro antes de compactar. Aceita um objeto, uma lista de objetos ou um objeto com `items` nessa forma. O BOM UTF-8 fica fora do texto e conta nos bytes originais, no SHA-256 e em `--keep`. Sem `--batch` ou `--required-ref`, a entrada continua sendo um log livre. `--json` só define o formato de saída.
+
+| Saída | Resultado |
+| --- | --- |
+| 0 | `critical` conta as linhas críticas originais. Zero é válido, inclusive em log vazio ou lote `[]`. |
+| 3 | `--refs-unknown` indica metadados indisponíveis. O envelope inclui `coverage="unknown"` e omite `requiredRefs`. |
+| 4 | `missing_required_refs` lista as referências em `missingRefs`. `--required-ref` requer recibo estruturado (capacidade suspensa). Nenhum texto, substring ou campo do lote satisfaz a exigência. |
+| 5 | `insufficient_budget`. Aumente `--max-bytes` até 65536 ou divida a entrada. |
+| 6 | `invalid_batch`. Reenvie o JSON completo em UTF-8. Truncamento, chaves duplicadas, constantes como `NaN` e formato inválido impedem a compactação. |
+
+`--required-ref` ativa a leitura estrita e exclui `--refs-unknown`. Um lote inválido retorna 6 antes da verificação das referências. Nos erros 4 a 6, a CLI escreve o diagnóstico em stderr (JSON com `--json`), sem saída em stdout nem alteração de `--keep`.
+
 ## Medição reproduzível
 
 ```powershell
