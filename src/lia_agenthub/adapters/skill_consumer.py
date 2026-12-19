@@ -12,12 +12,15 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import UUID
 
+from ..domain.context_receipts import (
+    MAX_CONTEXT_BYTES, ContextMember, ContextOrigin, ContextReceipts, InvalidBatch,
+    Lines, ReceiptConflict, parse_batch, pin_digest, validate_lines,
+)
 from ..domain.integrity import sha256_bytes, tree_hash
 from ..domain.paths import looks_like_script, validate_relative
 from .safe_extract import MAX_FILES, MAX_SINGLE, MAX_TOTAL_BYTES, inspect_directory, stat_import_path
 
 
-MAX_CONTEXT_BYTES = 64 * 1024
 MAX_CONTEXT_TOTAL_BYTES = 256 * 1024
 MAX_CONTEXT_MEMBERS = 16
 
@@ -32,6 +35,17 @@ def _read_json(data: bytes) -> object:
         return json.loads(data)
     except RecursionError:
         raise ValueError("O JSON excede a profundidade aceita.") from None
+
+
+def read_receipts(path: Path) -> list[dict]:
+    metadata = stat_import_path(path)
+    if not stat.S_ISREG(metadata.st_mode) or metadata.st_size > MAX_CONTEXT_TOTAL_BYTES:
+        raise InvalidBatch()
+    with path.open("rb") as stream:
+        data = stream.read(MAX_CONTEXT_TOTAL_BYTES + 1)
+    if len(data) > MAX_CONTEXT_TOTAL_BYTES:
+        raise InvalidBatch()
+    return parse_batch(data, delivered=True)[1]
 
 
 def read_lock(lock_path: Path) -> dict:
@@ -294,41 +308,54 @@ def _validate_context_member(member: str) -> None:
         raise ValueError("Selecione SKILL.md ou um arquivo .md ou .txt de references/.")
 
 
-def _context_item(package: zipfile.ZipFile, member: str, entry: zipfile.ZipInfo, expected: str) -> dict:
-    content = _verified_member(package, entry, expected)
-    try:
-        text = content.decode("utf-8")
-    except UnicodeDecodeError:
-        raise ValueError("O contexto não está em UTF-8 válido.") from None
-    return {"path": member, "sha256": expected, "text": text, "bytes": len(content)}
+def _context_member(package, payload, lock: dict, path: str) -> ContextMember:
+    if path not in payload or payload[path][0].file_size > MAX_CONTEXT_BYTES:
+        raise ReceiptConflict()
+    return ContextMember(path, _verified_member(package, *payload[path]), pin_digest(lock))
+
+
+def read_context_origin(lock_path: Path, package_path: Path, member: str, *,
+                        requests: tuple[Lines, ...] = (None,)) -> ContextOrigin:
+    """Obtenha a origem do envelope sem usar campos do lote recebido."""
+    _validate_context_member(member)
+    lock = _available_package(lock_path, package_path, (), None)
+    with _pinned_package(package_path, lock) as (package, payload):
+        return ContextOrigin(lock, (_context_member(package, payload, lock, member),), requests)
 
 
 def read_context(lock_path: Path, package_path: Path, member: str = "SKILL.md", *,
                  dependencies: tuple[tuple[Path, Path], ...] = (),
                  revocations: Path | None = None,
-                 max_bytes: int = MAX_CONTEXT_BYTES) -> dict:
+                 max_bytes: int = MAX_CONTEXT_BYTES, lines: tuple[int, int] | None = None,
+                 receipts: ContextReceipts | None = None, delivered: list[dict] | None = None,
+                 extra_requests: tuple[Lines, ...] = ()) -> dict:
     """Read one pinned text member within the caller's byte budget."""
-    _validate_context_budget(max_bytes)
-    _validate_context_member(member)
-    lock = _available_package(lock_path, package_path, dependencies, revocations)
-    with _pinned_package(package_path, lock) as (package, payload):
-        if member not in payload:
-            raise ValueError("O arquivo selecionado não foi declarado no pacote.")
-        entry, expected = payload[member]
-        if entry.file_size > MAX_CONTEXT_BYTES:
+    batch = read_contexts(lock_path, package_path, [member], dependencies=dependencies,
+                          revocations=revocations, max_bytes_per_item=max_bytes,
+                          lines=lines, receipts=receipts, delivered=delivered,
+                          extra_requests=extra_requests)
+    if batch["skipped"]:
+        if batch["skipped"][0]["bytes"] > MAX_CONTEXT_BYTES:
             raise ValueError("O contexto excede o limite de 64 KiB.")
-        if entry.file_size > max_bytes:
-            raise ContextBudgetExceeded()
-        return {**dependency_pin(lock), **_context_item(package, member, entry, expected)}
+        raise ContextBudgetExceeded()
+    item, = batch["items"]
+    if "receiptRef" in item:
+        return item
+    return {**dependency_pin(batch), **item}
 
 
 def read_contexts(lock_path: Path, package_path: Path, members: list[str], *,
                   max_bytes_per_item: int = MAX_CONTEXT_BYTES,
                   max_total_bytes: int = MAX_CONTEXT_BYTES,
                   dependencies: tuple[tuple[Path, Path], ...] = (),
-                  revocations: Path | None = None) -> dict:
+                  revocations: Path | None = None, lines: tuple[int, int] | None = None,
+                  receipts: ContextReceipts | None = None, delivered: list[dict] | None = None,
+                  extra_requests: tuple[Lines, ...] = ()) -> dict:
     """Read texts in request order, stopping inclusion at the first total-budget miss."""
     _validate_context_budget(max_bytes_per_item)
+    validate_lines(lines)
+    if lines is not None and len(members) != 1:
+        raise ValueError("Selecione um único membro para ler um intervalo.")
     if type(max_total_bytes) is not int or not 0 <= max_total_bytes <= MAX_CONTEXT_TOTAL_BYTES:
         raise ValueError("A franquia total deve ser um número inteiro entre 0 e 262.144 bytes.")
     if not 1 <= len(members) <= MAX_CONTEXT_MEMBERS:
@@ -341,22 +368,50 @@ def read_contexts(lock_path: Path, package_path: Path, members: list[str], *,
     lock = _available_package(lock_path, package_path, dependencies, revocations)
     items, skipped = [], []
     total = 0
+    avoided = 0
     total_blocked = False
     with _pinned_package(package_path, lock) as (package, payload):
         if any(member not in payload for member in members):
             raise ValueError("O arquivo selecionado não foi declarado no pacote.")
+        loaded = {}
+        if delivered:
+            if receipts is None:
+                raise ReceiptConflict()
+            loaded = {path: _context_member(package, payload, lock, path) for path in members
+                      if payload[path][0].file_size <= MAX_CONTEXT_BYTES}
+            origin = ContextOrigin(lock, tuple(loaded.values()), (lines, *extra_requests))
+            receipts.restore(delivered, origin)
         for member in members:
-            entry, expected = payload[member]
+            entry, _ = payload[member]
+            if receipts is not None:
+                ref = receipts.reference(lock, member, lines)
+                if ref is not None:
+                    items.append({"receiptRef": ref})
+                    avoided += 1
+                    continue
+            budget = min(max_bytes_per_item, max_total_bytes - total)
             size = entry.file_size
+            item = None
+            if not total_blocked and (size <= budget or lines is not None and size <= MAX_CONTEXT_BYTES):
+                verified = loaded.get(member) or _context_member(package, payload, lock, member)
+                if receipts is None:
+                    selection = verified.select(lines)
+                    item = {k: selection[k] for k in ("sha256", "text", "bytes", "lines") if k in selection}
+                else:
+                    item = receipts.read_item(lock, verified, lines, budget=budget)
+                size = item["bytes"]
             if size > max_bytes_per_item:
                 skipped.append({"path": member, "reason": "item_budget", "bytes": size})
             elif total_blocked or total + size > max_total_bytes:
                 total_blocked = True
                 skipped.append({"path": member, "reason": "total_budget", "bytes": size})
             else:
-                items.append(_context_item(package, member, entry, expected))
+                items.append({"path": member, **item})
                 total += size
-    return {**dependency_pin(lock), "items": items, "skipped": skipped, "totalBytes": total}
+    result = {**dependency_pin(lock), "items": items, "skipped": skipped, "totalBytes": total}
+    if receipts is not None:
+        result["avoidedRereads"] = avoided
+    return result
 
 
 def materialize(lock_path: Path, package_path: Path, destination: Path, *,
