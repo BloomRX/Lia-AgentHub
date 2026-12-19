@@ -247,7 +247,7 @@ def _reparse(info):
 
 def _varrer(raiz, prazo, saldo, agora, *, git=False):
     tamanho, entradas, antigos, recente, parcial = 0, 0, 0, 0.0, False
-    pilha = [Path(raiz)]
+    pilha: list[Path] = [Path(raiz)]
     while pilha and saldo[0] > 0 and time.monotonic() < prazo:
         pasta = pilha.pop()
         try:
@@ -274,7 +274,7 @@ def _varrer(raiz, prazo, saldo, agora, *, git=False):
                         continue
                     recente = max(recente, info.st_mtime)
                     if stat.S_ISDIR(info.st_mode):
-                        pilha.append(item.path)
+                        pilha.append(Path(item.path))
                     elif stat.S_ISREG(info.st_mode):
                         tamanho += info.st_size
                         antigos += agora - info.st_mtime >= 86400
