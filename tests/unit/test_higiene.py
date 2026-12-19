@@ -1,5 +1,6 @@
 from dataclasses import replace
 import os
+from pathlib import Path
 import sys
 import time
 from types import SimpleNamespace
@@ -229,6 +230,19 @@ def test_sanitizacao_e_filetime():
     for segredo in ("abc", "dois valores", "def", "ghi", "xyz"):
         assert segredo not in texto
     assert h.filetime("1970-01-01T01:00:00.0000001+01:00") == h.FILETIME_EPOCH + 1
+
+
+@pytest.mark.parametrize("tipo_raiz", [str, Path])
+def test_varrer_contabiliza_arquivos_em_subpastas(tmp_path, tipo_raiz):
+    subpasta = tmp_path / "um" / "dois"
+    subpasta.mkdir(parents=True)
+    (tmp_path / "raiz.bin").write_bytes(b"12")
+    (subpasta / "dados.bin").write_bytes(b"345")
+
+    tamanho, entradas, _, _, parcial = win._varrer(
+        tipo_raiz(tmp_path), time.monotonic() + 5, [10], time.time())
+
+    assert (tamanho, entradas, parcial) == (5, 4, False)
 
 
 def test_inventario_limitado_preserva_destino_de_junction(tmp_path, monkeypatch):
