@@ -99,32 +99,35 @@ def _expand_context(
 
 def build_envelope(text: str, *, exit_code: int | None, max_bytes: int,
                    required_refs: tuple[str, ...] | None = (), run_id: UUID | None = None,
-                   origin: Origin = None, batch: bool = False) -> dict:
+                   origin: Origin = None, batch: bool = False, log: bool = False) -> dict:
     """Mede e identifica o texto original codificado em UTF-8."""
     return build_envelope_from_bytes(text.encode("utf-8"), exit_code=exit_code,
                                      max_bytes=max_bytes, required_refs=required_refs, run_id=run_id,
-                                     origin=origin, batch=batch)
+                                     origin=origin, batch=batch, log=log)
 
 
 def build_envelope_from_bytes(
     data: bytes, *, exit_code: int | None, max_bytes: int, kept_path: str | None = None,
     required_refs: tuple[str, ...] | None = (), run_id: UUID | None = None,
-    origin: Origin = None, batch: bool = False,
+    origin: Origin = None, batch: bool = False, log: bool = False,
 ) -> dict:
     """Audita os bytes exatos. Só logs sem referências permitem UTF-8 com substituição.
 
     O limite inclui metadados, corpo e LF final nas duas renderizações. Um
     orçamento que não comporta cada número e sinal crítico gera ValueError.
+    log=True é uma escolha explícita do host, exclusiva de entradas sem recibos.
     """
     if max_bytes <= 0:
         raise ValueError("max_bytes deve ser positivo")
+    if log and (batch or required_refs != () or origin is not None or run_id is not None):
+        raise ValueError("O modo log exige uma entrada sem contrato de recibos.")
     limit = min(max_bytes, MAX_BYTES)
     # Mesmo sem cobertura declarada, um lote de recibos não é um log livre.
     candidate = data.lstrip()
     structured = candidate.startswith((b"{", b"\xef\xbb\xbf")) or (
         candidate.startswith(b"[") and not re.match(rb"\[[A-Za-z0-9: ._-]+\]\s", candidate)
     )
-    if batch or required_refs or origin is not None or run_id is not None or structured:
+    if not log and (batch or required_refs or origin is not None or run_id is not None or structured):
         text, items = parse_batch(data)
         verified = verify_batch(items, run_id, origin() if callable(origin) else origin)
     else:
@@ -148,6 +151,8 @@ def build_envelope_from_bytes(
     }
     if kept_path is not None:
         metadata["keptPath"] = kept_path
+    if log:
+        metadata["inputKind"] = "log"
     if required_refs is None:
         metadata["coverage"] = "unknown"
     elif required_refs:

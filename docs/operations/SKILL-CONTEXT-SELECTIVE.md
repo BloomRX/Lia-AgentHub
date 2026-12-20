@@ -67,6 +67,12 @@ Na repetição exata, o resultado individual contém apenas `receiptRef`. No lot
 
 ### Evidência na compactação
 
+Quando o host sabe que a entrada é um log de processo, sem contrato de recibos, use `envelope --log` (API: `log=True`). Isso aceita JSONL, linhas com prefixo `[100%]` e outros textos que poderiam parecer lotes estruturados. O resultado indica `inputKind="log"`, mantém o hash dos bytes originais, os sinais críticos e o orçamento, mas não declara referências verificadas. O host escolhe o modo, nunca o conteúdo recebido. O modo explícito de log é incompatível com `--batch`, `--required-ref`, `--refs-unknown`, origem, execução ou identificadores de contexto de recibos e pedidos de intervalo. Sem `--log`, a detecção e a validação estrita existentes continuam inalteradas; um lote inválido nunca é reinterpretado como log por fallback.
+
+```powershell
+python -m lia_agenthub envelope --log --file stdout.log --json
+```
+
 Use `envelope --batch` para exigir um lote JSON. Passe cada identificador indispensável em `--required-ref SHA256` ou na tupla `required_refs` da API. Essa opção também exige JSON. O envelope aceita um item individual, uma lista de itens ou um lote com `items`. Tanto o envelope de recibos quanto `--delivered` exigem UTF-8 sem BOM, sem chaves duplicadas nem constantes fora do JSON.
 
 Para cada referência obrigatória, forneça um item com `receipt` completo. Texto livre, hashes em `text`, itens em `skipped` e `receiptRef` isolado não comprovam presença. Para uma releitura evitada, o host pode enviar `{"receipt": ...}` com o recibo completo que guardou.

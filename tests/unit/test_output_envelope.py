@@ -364,3 +364,63 @@ def test_cli_stdin_text_does_not_return_original_exit_code():
     assert len(result.stdout) <= 300
     assert b"exitCode: 23\n" in result.stdout
     assert result.stdout.endswith(b"1: falha\n")
+
+
+@pytest.mark.parametrize(("log_data", "signal"), [
+    (b'{"level":"info","msg":"start"}\n{"level":"error","msg":"fail"}', "error"),
+    (b"[100%] PASSED\r\nERROR: falha", "ERROR"),
+    (b"\xef\xbb\xbf{log}\nWARN \xff", "WARN"),
+])
+def test_explicit_log_preserves_signals_bytes_and_budget(log_data, signal):
+    with pytest.raises(InvalidReceiptBatch):
+        build_envelope_from_bytes(log_data, exit_code=1, max_bytes=1024)
+    envelope = build_envelope_from_bytes(log_data, exit_code=1, max_bytes=1024, log=True)
+    assert envelope["inputKind"] == "log"
+    assert envelope["critical"] == 1
+    assert signal in envelope["body"]
+    assert envelope["originalBytes"] == len(log_data)
+    assert envelope["originalSha256"] == hashlib.sha256(log_data).hexdigest()
+    assert "requiredRefs" not in envelope and "coverage" not in envelope
+    assert len(render_json(envelope).encode("utf-8")) <= 1024
+    assert len(render_text(envelope).encode("utf-8")) <= 1024
+
+
+@pytest.mark.parametrize("receipt_options", [
+    {"batch": True}, {"required_refs": ("a" * 64,)}, {"required_refs": None},
+    {"origin": ORIGIN}, {"run_id": HOST},
+])
+def test_explicit_log_cannot_bypass_receipt_contract(receipt_options):
+    with pytest.raises(ValueError, match="sem contrato de recibos"):
+        build_envelope("warning", exit_code=0, max_bytes=1024, log=True, **receipt_options)
+
+
+def test_auto_and_batch_still_reject_invalid_structured_input():
+    text = '{"items":[{"receipt":null}]} trailing'
+    for options in ({}, {"batch": True}, {"required_refs": None}, {"required_refs": ("a" * 64,)}):
+        with pytest.raises(InvalidReceiptBatch):
+            build_envelope(text, exit_code=0, max_bytes=1024, **options)
+
+
+def test_cli_explicit_log_preserves_original_bytes(tmp_path):
+    data = b'{"level":"info"}\n{"level":"error","msg":"falha"}\n'
+    kept = tmp_path / "original.log"
+    result = _cli("--log", "--json", "--keep", str(kept), data=data)
+    assert result.returncode == 0 and result.stderr == b""
+    assert kept.read_bytes() == data
+    envelope = json.loads(result.stdout)
+    assert envelope["inputKind"] == "log"
+    assert envelope["critical"] == 1
+    assert envelope["originalSha256"] == hashlib.sha256(data).hexdigest()
+
+
+@pytest.mark.parametrize("options", [
+    ["--batch"], ["--required-ref", "a" * 64], ["--refs-unknown"],
+    ["--run-id", str(HOST)], ["--context-ids", str(HOST), str(HOST), str(HOST)],
+    ["--origin", "lock", "package", "SKILL.md"], ["--lines", "1", "2"], ["--whole"],
+])
+def test_cli_log_rejects_receipt_options_before_writing(options, tmp_path):
+    kept = tmp_path / "must-not-exist"
+    result = _cli("--log", "--json", "--keep", str(kept), *options, data=b"warning")
+    assert result.returncode == 2, result.stderr
+    assert result.stdout == b""
+    assert not kept.exists()
