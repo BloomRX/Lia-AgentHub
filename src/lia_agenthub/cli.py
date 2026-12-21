@@ -12,6 +12,8 @@ Códigos de saída (contrato estável, usado por scripts):
     0  sucesso
     1  o recurso tem erro bloqueante / a operação foi recusada
     2  uso incorreto, caminho inexistente ou falha de leitura
+    3–6  envelope: cobertura desconhecida, referência ausente, orçamento insuficiente, lote inválido
+    7  conflito entre recibos ou com a origem verificada
 """
 from __future__ import annotations
 
@@ -19,6 +21,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from uuid import UUID
 
 from .app import AgentHub
 
@@ -516,10 +519,23 @@ def _parse_context_max_bytes(value: str) -> int:
     return limit
 
 
+def _context_run_id(run_id, ids):
+    from .domain.context_receipts import scoped_run_id
+
+    if ids is None:
+        return run_id
+    if run_id is None:
+        raise ValueError("--context-ids exige --run-id.")
+    return scoped_run_id(run_id, *ids)
+
+
 def cmd_read_skill_context(args) -> int:
     import zipfile
 
-    from .adapters.skill_consumer import ContextBudgetExceeded, MAX_CONTEXT_BYTES, read_context, read_contexts
+    from .adapters.skill_consumer import (
+        ContextBudgetExceeded, MAX_CONTEXT_BYTES, read_context, read_contexts, read_receipts,
+    )
+    from .domain.context_receipts import ContextReceipts, InvalidBatch, ReceiptConflict
     from .domain.errors import SecurityError
 
     try:
@@ -528,15 +544,38 @@ def cmd_read_skill_context(args) -> int:
         max_bytes = MAX_CONTEXT_BYTES if args.max_bytes is None else args.max_bytes
         members = args.member or ["SKILL.md"]
         lock, package = Path(args.lock), Path(args.package)
+        if args.delivered and not args.run_id:
+            return _erro("--delivered exige --run-id.")
+        receipts = None
+        delivered = read_receipts(args.delivered) if args.delivered else None
+        extra = tuple(tuple(pair) for pair in args.delivered_lines)
+        if args.delivered_whole:
+            extra += (None,)
+        if extra and delivered is None:
+            return _erro("Pedidos de restauração exigem --delivered.")
+        if args.run_id is not None or args.context_ids is not None:
+            try:
+                run_id = UUID(args.run_id) if args.run_id is not None else None
+            except ValueError:
+                return _erro("invalid_run_id: --run-id exige um UUID válido.", 1)
+            receipts = ContextReceipts(_context_run_id(run_id, args.context_ids))
+        lines = tuple(args.lines) if args.lines else None
         if len(members) == 1:
             result = read_context(lock, package, members[0], dependencies=sources, revocations=revocations,
-                                  max_bytes=min(max_bytes, args.max_total_bytes))
+                                  max_bytes=min(max_bytes, args.max_total_bytes), lines=lines,
+                                  receipts=receipts, delivered=delivered, extra_requests=extra)
         else:
             result = read_contexts(lock, package, members, dependencies=sources, revocations=revocations,
-                                   max_bytes_per_item=max_bytes, max_total_bytes=args.max_total_bytes)
+                                   max_bytes_per_item=max_bytes, max_total_bytes=args.max_total_bytes,
+                                   lines=lines, receipts=receipts, delivered=delivered,
+                                   extra_requests=extra)
+    except (InvalidBatch, ReceiptConflict) as exc:
+        return _erro(f"{exc.code}: {exc}", exc.exit_status)
     except ContextBudgetExceeded as exc:
         return _erro(str(exc), 1)
     except (OSError, ValueError, KeyError, TypeError, SecurityError, zipfile.BadZipFile):
+        if args.delivered:
+            return _erro(f"{ReceiptConflict.code}: {ReceiptConflict()}", ReceiptConflict.exit_status)
         return _erro("Não foi possível verificar a revisão e o texto selecionado.", 1)
     _json(result)
     return 0
@@ -607,6 +646,17 @@ def _skill_parser(sub) -> None:
     context.add_argument("package", help="pacote .lia-capability local")
     context.add_argument("--member", action="append",
                          help="SKILL.md ou arquivo .md/.txt em references/ (repetível até 16 vezes)")
+    context.add_argument("--lines", nargs=2, type=int, metavar=("INÍCIO", "FIM"),
+                         help="intervalo inclusivo de linhas de um único membro, a partir de 1")
+    context.add_argument("--run-id", metavar="UUID", help="emite recibos para esta execução")
+    context.add_argument("--context-ids", type=UUID, nargs=3, metavar=("TAREFA", "PERMISSOES", "WORKSPACE"),
+                         help="UUIDs do contexto atual do host")
+    context.add_argument("--delivered", type=Path, metavar="ARQ",
+                         help="lista JSON de recibos confirmados pelo host nesta execução")
+    context.add_argument("--delivered-lines", action="append", default=[], type=int, nargs=2,
+                         metavar=("INÍCIO", "FIM"), help="outro pedido confirmado pelo host (repetível)")
+    context.add_argument("--delivered-whole", action="store_true",
+                         help="aceita também o pedido integral na restauração")
     context.add_argument("--max-bytes", type=_parse_context_max_bytes, metavar="N",
                          help="franquia do membro em bytes UTF-8 (0 a 65536, padrão 65536)")
     context.add_argument("--max-total-bytes", type=parse_total_bytes, default=MAX_CONTEXT_BYTES, metavar="N",
@@ -683,6 +733,23 @@ def build_parser(prog: str = "lia-agenthub") -> argparse.ArgumentParser:
     p.add_argument("--max-bytes", type=int, default=DEFAULT_MAX_BYTES,
                    help="orçamento UTF-8 (padrão: %(default)s; teto: 65536)")
     p.add_argument("--json", action="store_true", help="emite JSON compacto")
+    refs = p.add_mutually_exclusive_group()
+    refs.add_argument("--required-ref", action="append", default=[], metavar="SHA256",
+                      help="exige um recibo completo no JSON de read-context (repetível)")
+    p.add_argument("--context-ids", type=UUID, nargs=3, metavar=("TAREFA", "PERMISSOES", "WORKSPACE"),
+                   help="UUIDs do contexto atual do host")
+    input_kind = p.add_mutually_exclusive_group()
+    input_kind.add_argument("--batch", action="store_true", help="exige lote JSON em UTF-8")
+    input_kind.add_argument("--log", action="store_true",
+                            help="compacta log sem recibos (inclui JSONL e prefixos de progresso)")
+    p.add_argument("--run-id", type=UUID, metavar="UUID", help="execução esperada pelo host")
+    p.add_argument("--origin", nargs=3, metavar=("LOCK", "PACOTE", "MEMBRO"),
+                   help="origem fixada dos recibos, exige --run-id")
+    p.add_argument("--lines", action="append", default=[], type=int, nargs=2,
+                   metavar=("INÍCIO", "FIM"), help="pedido do host para --origin (repetível)")
+    p.add_argument("--whole", action="store_true", help="inclui o pedido integral junto dos intervalos")
+    refs.add_argument("--refs-unknown", action="store_true",
+                      help="metadados de referências indisponíveis (coverage=unknown, saída 3)")
     p.add_argument("--keep", type=Path, metavar="ARQ", help="grava os bytes originais em ARQ")
     p.set_defaults(func=cmd_envelope)
 
@@ -897,22 +964,60 @@ def cmd_execution(args) -> int:
 
 
 def cmd_envelope(args) -> int:
+    import zipfile
+
     from .adapters.atomic import atomic_write_bytes
-    from .domain.output_envelope import build_envelope_from_bytes, render_json, render_text
+    from .adapters.skill_consumer import read_context_origin
+    from .domain.context_receipts import ReceiptConflict
+    from .domain.errors import SecurityError
+    from .domain.output_envelope import (
+        EnvelopeBudgetExceeded, InvalidReceiptBatch, MissingRequiredRefs,
+        build_envelope_from_bytes, render_json, render_text,
+    )
 
     try:
+        if args.log and (args.required_ref or args.refs_unknown or args.run_id is not None
+                         or args.context_ids is not None or args.origin is not None
+                         or args.lines or args.whole):
+            return _erro("--log exige uma entrada sem contrato de recibos.")
+        run_id = _context_run_id(args.run_id, args.context_ids)
+        origin = None
+        if (args.lines or args.whole) and not args.origin:
+            return _erro("--lines e --whole exigem --origin.")
+        if args.origin:
+            lock, package, member = args.origin
+            requests = tuple(tuple(pair) for pair in args.lines)
+            if args.whole or not requests:
+                requests += (None,)
+
+            def origin():
+                try:
+                    return read_context_origin(Path(lock), Path(package), member, requests=requests)
+                except (OSError, ValueError, KeyError, TypeError, SecurityError, zipfile.BadZipFile):
+                    raise ReceiptConflict() from None
         data = args.file.read_bytes() if args.file else sys.stdin.buffer.read()
         envelope = build_envelope_from_bytes(
             data, exit_code=args.exit_code, max_bytes=args.max_bytes,
             kept_path=str(args.keep) if args.keep else None,
+            required_refs=None if args.refs_unknown else tuple(args.required_ref),
+            run_id=run_id, origin=origin, batch=args.batch, log=args.log,
         )
         if args.keep:
             atomic_write_bytes(args.keep, data)
         render = render_json if args.json else render_text
         sys.stdout.buffer.write(render(envelope).encode("utf-8"))
+    except (MissingRequiredRefs, EnvelopeBudgetExceeded, InvalidReceiptBatch, ReceiptConflict) as exc:
+        if args.json:
+            error = {"code": exc.code, "message": str(exc)}
+            if isinstance(exc, MissingRequiredRefs):
+                error["missingRefs"] = exc.missing_refs
+            print(json.dumps(error), file=sys.stderr)
+        else:
+            _erro(f"{exc.code}: {exc}")
+        return exc.exit_status
     except (OSError, ValueError) as exc:
         return _erro(str(exc))
-    return 0
+    return 3 if envelope.get("coverage") == "unknown" else 0
 
 
 def main(argv: list[str] | None = None) -> int:
