@@ -738,7 +738,10 @@ def build_parser(prog: str = "lia-agenthub") -> argparse.ArgumentParser:
                       help="exige um recibo completo no JSON de read-context (repetível)")
     p.add_argument("--context-ids", type=UUID, nargs=3, metavar=("TAREFA", "PERMISSOES", "WORKSPACE"),
                    help="UUIDs do contexto atual do host")
-    p.add_argument("--batch", action="store_true", help="exige lote JSON em UTF-8")
+    input_kind = p.add_mutually_exclusive_group()
+    input_kind.add_argument("--batch", action="store_true", help="exige lote JSON em UTF-8")
+    input_kind.add_argument("--log", action="store_true",
+                            help="compacta log sem recibos (inclui JSONL e prefixos de progresso)")
     p.add_argument("--run-id", type=UUID, metavar="UUID", help="execução esperada pelo host")
     p.add_argument("--origin", nargs=3, metavar=("LOCK", "PACOTE", "MEMBRO"),
                    help="origem fixada dos recibos, exige --run-id")
@@ -973,6 +976,10 @@ def cmd_envelope(args) -> int:
     )
 
     try:
+        if args.log and (args.required_ref or args.refs_unknown or args.run_id is not None
+                         or args.context_ids is not None or args.origin is not None
+                         or args.lines or args.whole):
+            return _erro("--log exige uma entrada sem contrato de recibos.")
         run_id = _context_run_id(args.run_id, args.context_ids)
         origin = None
         if (args.lines or args.whole) and not args.origin:
@@ -993,7 +1000,7 @@ def cmd_envelope(args) -> int:
             data, exit_code=args.exit_code, max_bytes=args.max_bytes,
             kept_path=str(args.keep) if args.keep else None,
             required_refs=None if args.refs_unknown else tuple(args.required_ref),
-            run_id=run_id, origin=origin, batch=args.batch,
+            run_id=run_id, origin=origin, batch=args.batch, log=args.log,
         )
         if args.keep:
             atomic_write_bytes(args.keep, data)
