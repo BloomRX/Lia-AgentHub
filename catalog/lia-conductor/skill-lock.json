@@ -1,0 +1,11 @@
+{
+  "lockVersion": 1,
+  "skillId": "urn:lia:cap:af60a339-6d6c-58e1-a03f-a439151ca251",
+  "revision": 2,
+  "capabilityId": "lia-conductor-64d39ffc",
+  "version": "0.2.1",
+  "packageSha256": "cdad86b03716278ed7d6a1e3f8741aaa634f6051eb2bcc4c87e892d3a8ea2bd9",
+  "treeSha256": "8d1edaa837f206c2481aee1cfaab2c889fb67223e26c17b2cf3b27ed25b54dd0",
+  "profile": "lia-conductor",
+  "dependencies": []
+}
