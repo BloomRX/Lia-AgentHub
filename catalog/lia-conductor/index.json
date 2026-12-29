@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-29T00:27:06+00:00",
+  "scope": "active",
+  "scopeNote": "Somente registros com lifecycle=active. Registros em quarentena, superseded ou archived continuam no disco e são consultáveis pela biblioteca, mas não fazem parte desta lista compartilhável. Ausência aqui NÃO significa ausência no disco.",
+  "signed": false,
+  "signatureNote": "Este índice NÃO é assinado. Hashes provam integridade do arquivo, não autoria nem confiança.",
+  "capabilities": [
+    {
+      "id": "lia-conductor-64d39ffc",
+      "name": "lia-conductor",
+      "version": "0.2.1",
+      "type": "agent-skill",
+      "description": "Descubra e use o runtime compartilhado de orquestração do Conductor.",
+      "domain": "",
+      "tags": [],
+      "author": null,
+      "trust": "unreviewed",
+      "lifecycle": "active",
+      "license": null,
+      "licenseKnown": false,
+      "redistributable": false,
+      "treeHash": "8d1edaa837f206c2481aee1cfaab2c889fb67223e26c17b2cf3b27ed25b54dd0",
+      "containsScripts": false,
+      "egress": [],
+      "package": "packages/lia-conductor-64d39ffc-0.2.1-NAO-REVISADO.lia-capability",
+      "notEvaluated": [
+        "Conteúdo malicioso em prosa",
+        "Segurança de scripts",
+        "Comportamento em execução"
+      ]
+    }
+  ]
+}

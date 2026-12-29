@@ -1,0 +1,20 @@
+{
+  "protocol": 1,
+  "repository": "BloomRX/Lia-Conductor",
+  "version": "0.2.1",
+  "artifact": "lia-conductor-0.2.1.zip",
+  "release_url": "https://github.com/BloomRX/Lia-Conductor/releases/tag/v0.2.1",
+  "sha256": "77db827f3c44bdc7b70b27a08313371e3e6c2ebde76ca87ea21039d364d37b77",
+  "compatibility": {
+    "host": "windows",
+    "python_min": [
+      3,
+      11
+    ],
+    "queue_format": 1
+  },
+  "capability_id": "lia-conductor-64d39ffc",
+  "package": "packages/lia-conductor-64d39ffc-0.2.1-NAO-REVISADO.lia-capability",
+  "member": "references/runtime.md",
+  "member_sha256": "a79a4de95810c4dde8a87d2af608ff40338e90797548f4a1146ba1d9014c1bf9"
+}

@@ -171,3 +171,10 @@ define a entrada por projeto e o compartilhamento de capacidades. O
 especifica registros, evidências e compatibilidade com o formato v1.
 A [matriz e o plano](docs/operations/CAPABILITY-REGISTRY-READINESS.md)
 registram lacunas e testes executados.
+
+## Lia Conductor
+
+A capacidade oficial está no [catálogo do Conductor](catalog/lia-conductor/index.json).
+O [guia de consumo](docs/operations/CONDUCTOR-CAPABILITY.md) descreve o pacote, a leitura
+seletiva e a instalação compartilhada que o host pode provisionar. O Hub não despacha
+tarefas e o Conductor standalone continua independente.
