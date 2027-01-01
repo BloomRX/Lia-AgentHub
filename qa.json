@@ -1,0 +1,28 @@
+{
+  "tests": [
+    {
+      "id": "unidade",
+      "command": [
+        "{python}",
+        "-I",
+        "-B",
+        "scripts/run_qa.py"
+      ],
+      "inputs": [
+        "src",
+        "tests",
+        "pyproject.toml",
+        "docs/examples",
+        "docs/stitch",
+        "docs/operations/evidence",
+        "scripts"
+      ],
+      "environment": [],
+      "suites": [
+        "rapido",
+        "completo"
+      ],
+      "timeout": 900
+    }
+  ]
+}
